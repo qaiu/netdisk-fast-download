@@ -237,4 +237,51 @@ public class LzToolShareUrlTest {
         assertEquals("https://wwww.lanzoux.com", origins.get(origins.size() - 1));
         assertFalse(origins.get(0).contains("wwww"));
     }
+
+    @Test
+    public void passwordPageUsesApifile2AndIsngisSign() {
+        String html = """
+                <div class="passwddiv-btn" onclick="down_p();"></div>
+                <input id="pwd" />
+                <script type="text/javascript">
+                function down_p(){
+                    var kdns =1;
+                    var isngis = '';
+                    var isngis = 'SIGNVALUEFROMISNGIS';
+                    var pwd =document.getElementById('pwd').value;
+                    $.ajax({
+                        type : 'post',
+                        url : 'https://apifile2.woozooo.com/ajaxfile.php?file=333149117',
+                        data : { 'action':'downprocess','sign':isngis,'kd':kdns,'p':pwd, },
+                        dataType : 'json'
+                    });
+                }
+                </script>
+                """;
+        String target = LzTool.fileAjaxTarget(html);
+        assertEquals("https://apifile2.woozooo.com/ajaxfile.php?file=333149117", target);
+        Map<String, String> form = LzTool.fileAjaxForm(html, "1t54");
+        assertEquals("downprocess", form.get("action"));
+        assertEquals("SIGNVALUEFROMISNGIS", form.get("sign"));
+        assertEquals("1", form.get("kd"));
+        assertEquals("1t54", form.get("p"));
+        List<String> origins = LzTool.fileAjaxOrigins("https://wwaov.lanzouw.com/iNUOu4hbih4h", target);
+        assertEquals("https://apifile2.woozooo.com", origins.get(0));
+
+        io.vertx.core.MultiMap headers = LzTool.fileAjaxHeaders(
+                "https://wwaov.lanzouw.com/iNUOu4hbih4h", target);
+        assertEquals("https://wwaov.lanzouw.com/iNUOu4hbih4h", headers.get("referer"));
+        assertEquals("https://wwaov.lanzouw.com", headers.get("origin"));
+        assertEquals("cross-site", headers.get("Sec-Fetch-Site"));
+    }
+
+    @Test
+    public void sameOriginFileAjaxKeepsSameSiteFetchMetadata() {
+        io.vertx.core.MultiMap headers = LzTool.fileAjaxHeaders(
+                "https://apifile.lanzouw.com/fn?x", "/ajaxfile.php?file=1");
+        assertEquals("same-origin", headers.get("Sec-Fetch-Site"));
+        assertEquals("https://apifile.lanzouw.com", headers.get("origin"));
+        assertEquals("https://apifile.lanzouw.com/fn?x", headers.get("referer"));
+    }
+
 }

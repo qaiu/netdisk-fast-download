@@ -92,7 +92,17 @@ public class HttpResponseHelper {
 
     // -------------------- Buffer 转换 --------------------
     private static Buffer toBuffer(HttpResponse<?> res) {
-        return res.body() instanceof Buffer ? (Buffer) res.body() : Buffer.buffer(res.bodyAsString());
+        Object raw = res.body();
+        if (raw instanceof Buffer buf) {
+            return buf;
+        }
+        // 407/空 body 时 body() 与 bodyAsString() 都可能是 null，Buffer.buffer(null) 会 NPE，
+        // 最终被当成「ajax 返回非JSON: 空响应」。
+        if (raw == null) {
+            return Buffer.buffer();
+        }
+        String text = res.bodyAsString();
+        return text == null ? Buffer.buffer() : Buffer.buffer(text);
     }
 
     private static void ensureBodyLimit(Buffer body) {
