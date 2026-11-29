@@ -423,6 +423,38 @@ public class LzTool extends PanBase {
         return "/" + ajax.group(1);
     }
 
+    /** 分享页 / iframe 里的文件 ajax 表单；提取不到时返回 null。 */
+    static Map<String, String> fileAjaxForm(String html, String pwd) {
+        AjaxCall call = extractAjaxFromHtml(html, pwd);
+        return call == null ? null : call.form();
+    }
+
+    /**
+     * 文件 ajax 头。官方页把下载 POST 打到 apifile / apifile2 等跨站主机，
+     * 浏览器会带 Origin 且 Sec-Fetch-Site=cross-site；写 same-origin 与 Referer 矛盾，部分出口会被 ESA 拦。
+     */
+    static MultiMap fileAjaxHeaders(String pageUrl, String ajaxTarget) {
+        MultiMap headers = HeaderUtils.parseHeaders(DOWN_AJAX_HEADERS);
+        String page = pageUrl == null ? "" : pageUrl.trim();
+        if (!page.isEmpty()) {
+            headers.set("referer", page);
+        }
+        String pageOrigin = normalizeOrigin(originOf(page, ""));
+        String ajaxOrigin = originFromAjaxTarget(ajaxTarget);
+        if (ajaxOrigin.isEmpty()) {
+            ajaxOrigin = pageOrigin;
+        }
+        if (!pageOrigin.isEmpty()) {
+            headers.set("origin", pageOrigin);
+        }
+        if (!ajaxOrigin.isEmpty() && !ajaxOrigin.equalsIgnoreCase(pageOrigin)) {
+            headers.set("Sec-Fetch-Site", "cross-site");
+        } else {
+            headers.set("Sec-Fetch-Site", "same-origin");
+        }
+        return headers;
+    }
+
     private static void addAjaxOrigin(List<String> origins, String origin) {
         if (origin != null && origin.contains("://") && !origins.contains(origin)) {
             origins.add(origin);
@@ -814,13 +846,12 @@ public class LzTool extends PanBase {
     }
 
     private void getDownURL(String referer, AjaxCall call) {
-        MultiMap headers = HeaderUtils.parseHeaders(DOWN_AJAX_HEADERS);
-        // 文件 ajax 优先用页面里的绝对地址（常见 apifile.lanzouw.com）。
+        // 文件 ajax 优先用页面里的绝对地址（常见 apifile / apifile2）。
         // 页面源站空响应再换 FILE_AJAX_FALLBACK_ORIGINS，wwww 仍在最后。
         // iframe / 分享页的 Referer 保持原主机，不把页面 GET 改写到 wwww。
         String page = referer != null && !referer.isBlank() ? referer : resolveShareUrl();
-        headers.set("referer", page);
         String target = call.absoluteUrl() != null ? call.absoluteUrl() : call.path();
+        MultiMap headers = fileAjaxHeaders(page, target);
         postAjaxAt(fileAjaxOrigins(page, target), 0, call, headers, this::handleAjaxDownResponse, null);
     }
 
