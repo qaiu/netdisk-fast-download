@@ -599,3 +599,12 @@ Core模块集成Vert.x实现类似spring的注解式路由API
 <a href="https://www.dkdun.cn/aff/WDBRYKGH" target="_blank">
 <img src="https://www.dkdun.cn/themes/web/www/upload/local68c2dbb2ab148.png" width="200">
 </a>
+
+
+### 代理资源测试
+
+<a href="https://proxy-seller.com/">
+<img src="https://raw.githubusercontent.com/wujunwei928/parse-video-py/main/resources/proxy-seller-logo.png" alt="Proxy-Seller" width="120">
+</a>
+
+感谢 [Proxy-Seller](https://proxy-seller.com/) 提供代理 IP 测试支持。经项目实测，香港 IP 在本项目的测试场景中可用。我们期待与 Proxy-Seller 继续探讨对项目维护及代理资源的长期支持。
