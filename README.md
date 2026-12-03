@@ -603,8 +603,10 @@ Core模块集成Vert.x实现类似spring的注解式路由API
 
 ### 代理资源支持
 
-<a href="https://proxy-seller.com/">
+<a href="https://proxy-seller.com/?partner=5799A39425654D33">
 <img src="https://raw.githubusercontent.com/wujunwei928/parse-video-py/main/resources/proxy-seller-logo.png" alt="Proxy-Seller" width="120">
 </a>
 
-感谢 [Proxy-Seller](https://proxy-seller.com/) 提供代理 IP 支持，其香港 IP 可用于本项目。
+感谢 [Proxy-Seller](https://proxy-seller.com/?partner=5799A39425654D33) 提供代理 IP 支持，其香港 IP 可用于本项目。
+
+[Proxy-Seller 优惠链接](https://proxy-seller.com/?partner=5799A39425654D33) · 专属折扣码：`BJSBDD_664959`
