@@ -5,6 +5,8 @@ import cn.qaiu.util.AESUtils;
 import io.vertx.core.json.JsonObject;
 import org.junit.Test;
 
+import javax.crypto.Cipher;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -40,6 +42,33 @@ public class AuthParamCodecTest {
         String key = AuthParamCodec.selectKey(null);
         assertEquals("synthetic-only",
                 AuthParamCodec.decode(AuthParamCodec.encode(auth, key), key).getToken());
+    }
+
+    @Test
+    public void interoperatesWithBrowserCryptoJsUsingFullUtf8Key() throws Exception {
+        // CryptoJS 4.2.0: AES-ECB/PKCS7, Utf8.parse(key),
+        // plaintext {"authType":"token","token":"synthetic-认证"}.
+        String[][] browserVectors = {
+                {"0123456789abcdef", "VxQ8JVsWso0Fhf76r82AjtWhuqKaDUtBWPUJcD+Oc1lGwDq001J2N8LJH3RSFBcA"},
+                {"0123456789abcdefghijklmn", "kCYuDyekW7KZf8rlLqIR0Rcwp7QWcFYn5X6tsGd6XUqlGf9RoJyFzogOgU26JJNS"},
+                {"0123456789abcdefghijklmnopqrstuv", "FB94nNibPhLIh+oMcnJW0Iuu3O3xSPK0WVHXCiwnvbblwSfe++oPk3RZmw6/7OqX"},
+                {"密钥测试甲乙丙丁", "cg0YzgNOQxws0chQxDOnepm1Ht+Pkgo7Am9McLXjkUcC35QcRiyHELm0/g4WQm2e"}
+        };
+        for (String[] vector : browserVectors) {
+            String key = vector[0];
+            AuthParam decoded = AuthParamCodec.decode(URLEncoder.encode(vector[1], StandardCharsets.UTF_8), key);
+            assertNotNull("browser ciphertext should decode with " + key.getBytes(StandardCharsets.UTF_8).length + "-byte key", decoded);
+            assertEquals("token", decoded.getAuthType());
+            assertEquals("synthetic-认证", decoded.getToken());
+
+            String encoded = AuthParamCodec.encode(decoded, key);
+            assertNotNull(encoded);
+            Cipher peer = Cipher.getInstance("AES/ECB/PKCS5Padding");
+            peer.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES"));
+            String base64 = URLDecoder.decode(encoded, StandardCharsets.UTF_8);
+            JsonObject plaintext = new JsonObject(new String(peer.doFinal(Base64.getDecoder().decode(base64)), StandardCharsets.UTF_8));
+            assertEquals("synthetic-认证", plaintext.getString("token"));
+        }
     }
 
     @Test
