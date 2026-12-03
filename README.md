@@ -1,4 +1,8 @@
 # 一款网盘分享链接云解析快速下载服务  
+
+> [!TIP]
+> 如果在线解析失败，可以试试 [NFD Client](https://github.com/qaiu/nfd-client-parser)，在本机解析网盘分享链接。[下载安装包](https://github.com/qaiu/nfd-client-parser/releases/latest)
+
 QQ交流群：1017480890
 <p align="center">
 <a href="https://github.com/qaiu/netdisk-fast-download/actions/workflows/maven.yml"><img src="https://img.shields.io/github/actions/workflow/status/qaiu/netdisk-fast-download/build.yml?branch=main&style=flat"></a>
