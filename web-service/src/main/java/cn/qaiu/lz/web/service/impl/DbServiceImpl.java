@@ -39,7 +39,7 @@ public class DbServiceImpl implements DbService {
     private static final long FAILURE_TOKEN_TTL_MILLIS = 10 * 60 * 1000L;
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private static final String DONATED_ACCOUNT_TOKEN_SIGN_KEY_CONFIG = "donatedAccountFailureTokenSignKey";
-    private static final String DONATED_ACCOUNT_TOKEN_SIGN_KEY_FALLBACK = "nfd_donate_fail_token_sign_2026";
+    private static final String DONATED_ACCOUNT_TOKEN_SIGN_KEY_FALLBACK = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID();
     @Override
     public Future<JsonObject> sayOk(String data) {
         log.info("say ok1 -> wait...");
@@ -574,7 +574,7 @@ public class DbServiceImpl implements DbService {
                 return configKey;
             }
         } catch (Exception e) {
-            log.debug("读取捐赠账号失败计数签名密钥失败，使用默认值: {}", e.getMessage());
+            log.debug("读取捐赠账号失败计数签名密钥失败，使用进程随机值: {}", e.getMessage());
         }
         return DONATED_ACCOUNT_TOKEN_SIGN_KEY_FALLBACK;
     }

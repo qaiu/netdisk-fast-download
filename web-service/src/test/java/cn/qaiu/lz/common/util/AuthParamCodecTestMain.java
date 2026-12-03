@@ -18,7 +18,7 @@ import java.util.Base64;
  */
 public class AuthParamCodecTestMain {
 
-    private static final String TEST_KEY = "nfd_auth_key2026";
+    private static final String TEST_KEY = "dummy-test-key16";
     private static int passCount = 0;
     private static int failCount = 0;
 

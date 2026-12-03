@@ -21,7 +21,37 @@ import static org.junit.Assert.*;
 public class AuthParamCodecTest {
 
     // 测试用的固定密钥
-    private static final String TEST_KEY = "nfd_auth_key2026";
+    private static final String TEST_KEY = "dummy-test-key16";
+
+    @Test
+    public void usesOneRandomKeyPerProcessAndSupportsExplicitConfiguration() {
+        String generated = AuthParamCodec.selectKey(null);
+        assertEquals(32, generated.getBytes(StandardCharsets.UTF_8).length);
+        assertSame(generated, AuthParamCodec.selectKey(""));
+        assertSame(generated, AuthParamCodec.selectKey("  "));
+        assertNotEquals(AuthParamCodec.generateKey(), AuthParamCodec.generateKey());
+        assertEquals(TEST_KEY, AuthParamCodec.selectKey(TEST_KEY));
+        assertThrows(IllegalArgumentException.class, () -> AuthParamCodec.selectKey("invalid length"));
+    }
+
+    @Test
+    public void generatedKeyRoundTripsSyntheticAuth() {
+        AuthParam auth = AuthParam.builder().authType("token").token("synthetic-only").build();
+        String key = AuthParamCodec.selectKey(null);
+        assertEquals("synthetic-only",
+                AuthParamCodec.decode(AuthParamCodec.encode(auth, key), key).getToken());
+    }
+
+    @Test
+    public void donatedAccountsRequireExplicitOptInAndDatabase() {
+        JsonObject server = new JsonObject().put("enableDatabase", true);
+        assertFalse(ParserAuthUtil.isDonatedAccountsEnabled(server));
+        assertTrue(ParserAuthUtil.isDonatedAccountsEnabled(server.put("enableDonatedAccounts", true)));
+        assertFalse(ParserAuthUtil.isDonatedAccountsEnabled(server.put("enableDatabase", false)));
+        assertTrue(ParserAuthUtil.supportsServerSideDonation("YE"));
+        assertFalse(ParserAuthUtil.supportsServerSideDonation("QK"));
+        assertFalse(ParserAuthUtil.supportsServerSideDonation("UC"));
+    }
 
     @Test
     public void testAuthParamModel() {

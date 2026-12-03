@@ -6,6 +6,7 @@ import cn.qaiu.lz.web.service.DbService;
 import cn.qaiu.parser.ParserCreate;
 import cn.qaiu.vx.core.util.ConfigConstant;
 import cn.qaiu.vx.core.util.VertxHolder;
+import cn.qaiu.vx.core.util.SharedDataUtil;
 import io.vertx.core.Future;
 import io.vertx.core.MultiMap;
 import io.vertx.core.http.HttpServerRequest;
@@ -88,7 +89,7 @@ public class ParserAuthUtil {
 
     public static void recordDonatedAccountFailureIfNeeded(DbService dbService, JsonObject otherParam,
                                                            Throwable cause) {
-        if (!isLikelyAuthFailure(cause) || otherParam == null) {
+        if (otherParam == null || !isLikelyAuthFailure(cause) || !isDonatedAccountsEnabled()) {
             return;
         }
         String donatedAccountToken = otherParam.getString("donatedAccountToken");
@@ -101,7 +102,7 @@ public class ParserAuthUtil {
 
     public static void recordAutoDonatedFailureIfNeeded(DbService dbService, ShareLinkInfo shareLinkInfo,
                                                         Throwable cause) {
-        if (shareLinkInfo == null || !isLikelyAuthFailure(cause)) {
+        if (shareLinkInfo == null || !isLikelyAuthFailure(cause) || !isDonatedAccountsEnabled()) {
             return;
         }
         Object tokenObj = shareLinkInfo.getOtherParam().get(DONATED_ACCOUNT_TOKEN);
@@ -112,14 +113,31 @@ public class ParserAuthUtil {
                 .onFailure(e -> log.warn("记录自动捐赠账号失败次数失败", e));
     }
 
+    public static boolean isDonatedAccountsEnabled() {
+        return isDonatedAccountsEnabled(SharedDataUtil.getJsonConfig(ConfigConstant.SERVER));
+    }
+
+    static boolean isDonatedAccountsEnabled(JsonObject server) {
+        return server != null && Boolean.TRUE.equals(server.getValue("enableDonatedAccounts"))
+                && Boolean.TRUE.equals(server.getValue("enableDatabase"));
+    }
+
+    // 只启用已检查解析结果不会携带捐赠账号下载请求头的网盘。
+    public static boolean supportsServerSideDonation(String type) {
+        return "ye".equalsIgnoreCase(type) || "fj".equalsIgnoreCase(type) || "iz".equalsIgnoreCase(type);
+    }
+
     private static Future<Void> applyDonatedAccountFallback(ParserCreate parserCreate, DbService dbService) {
+        if (!isDonatedAccountsEnabled()) {
+            return Future.succeededFuture();
+        }
         ShareLinkInfo shareLinkInfo = parserCreate.getShareLinkInfo();
         Map<String, Object> otherParam = shareLinkInfo.getOtherParam();
         if (Boolean.TRUE.equals(otherParam.get(TEMP_AUTH_ADDED))) {
             return Future.succeededFuture();
         }
         String type = shareLinkInfo.getType();
-        if (StringUtils.isBlank(type) || hasUsableStaticAuthConfig(type)) {
+        if (!supportsServerSideDonation(type) || hasUsableStaticAuthConfig(type)) {
             return Future.succeededFuture();
         }
         return dbService.getRandomDonatedAccount(type.toUpperCase())

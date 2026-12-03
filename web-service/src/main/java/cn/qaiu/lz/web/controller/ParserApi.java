@@ -770,11 +770,18 @@ public class ParserApi {
      */
     @RouteMapping(value = "/donateAccount", method = RouteMethod.POST)
     public Future<JsonObject> donateAccount(RoutingContext ctx) {
+        if (!ParserAuthUtil.isDonatedAccountsEnabled()) {
+            return Future.succeededFuture(JsonResult.error("捐赠账号功能未启用").toJsonObject());
+        }
         JsonObject body = ctx.body().asJsonObject();
         if (body == null || StringUtils.isBlank(body.getString("panType"))
                 || StringUtils.isBlank(body.getString("authType"))) {
             return Future.succeededFuture(JsonResult.error("panType and authType are required").toJsonObject());
         }
+        if (!ParserAuthUtil.supportsServerSideDonation(body.getString("panType"))) {
+            return Future.succeededFuture(JsonResult.error("该网盘暂不支持服务端捐赠池").toJsonObject());
+        }
+        body.put("panType", body.getString("panType").toUpperCase(java.util.Locale.ROOT));
         String ip = ctx.request().remoteAddress().host();
         body.put("ip", ip);
         return dbService.saveDonatedAccount(body);
@@ -785,23 +792,16 @@ public class ParserApi {
      */
     @RouteMapping(value = "/donateAccountCounts", method = RouteMethod.GET)
     public Future<JsonObject> getDonateAccountCounts() {
-        return dbService.getDonatedAccountCounts();
-    }
-
-    /**
-     * 随机获取指定网盘类型的捐赠账号（内部使用，返回加密后的 auth 参数）
-     */
-    @RouteMapping(value = "/randomAuth", method = RouteMethod.GET)
-    public Future<JsonObject> getRandomAuth(String panType) {
-        return dbService.getRandomDonatedAccount(panType).map(res -> {
-            if (Integer.valueOf(200).equals(res.getInteger("code")) && res.getJsonObject("data") != null) {
-                JsonObject data = res.getJsonObject("data");
-                String encryptedAuth = AuthParamCodec.encode(data);
-                JsonObject safeData = new JsonObject();
-                safeData.put("encryptedAuth", encryptedAuth);
-                res.put("data", safeData);
+        if (!ParserAuthUtil.isDonatedAccountsEnabled()) {
+            return Future.succeededFuture(JsonResult.data(new JsonObject().put("enabled", false)).toJsonObject());
+        }
+        return dbService.getDonatedAccountCounts().map(result -> {
+            JsonObject data = result.getJsonObject("data");
+            if (data != null) {
+                data.put("enabled", true);
             }
-            return res;
+            return result;
         });
     }
+
 }

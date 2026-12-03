@@ -163,14 +163,13 @@ GET /json/getFileList?url={分享链接}&pwd={密码}
 - `your_host` 替换为您的域名或 IP
 
 ### 认证参数（v0.2.1+）
-[可以使用在线认证参数加密](https://qaiu.top/nfd-auth.html)
 部分网盘需要登录后的 Cookie 或 Authorization 才能下载。可通过 `auth` 参数传递认证信息：
 
 **参数格式**：`auth` 参数值为 AES 加密后的 JSON 字符串，经过 Base64 编码和 URL 编码
 
 **加密方式**：
 - 算法：AES/ECB/PKCS5Padding
-- 密钥：`nfd_auth_key2026`（16字节）
+- 密钥：由自建服务显式配置并通过安全渠道交给可信客户端（无公共默认值）
 - 流程：JSON → AES加密 → Base64 → URL编码
 
 **JSON 结构**：
@@ -199,14 +198,20 @@ GET /json/getFileList?url={分享链接}&pwd={密码}
 GET /parser?url={分享链接}&pwd={密码}&auth={加密后的认证参数}
 ```
 
-> 💡 提示：Web 界面已内置认证配置功能，可自动处理加密过程，无需手动构造参数。
-> [可以使用在线认证参数加密](https://qaiu.top/nfd-auth.html)
+> 💡 提示：自建站的可信客户端可在网页中填写其显式配置的服务认证密钥；网页不会获取或保存服务端密钥。
+> 不要在不受信任的站点输入服务密钥或网盘凭据。
+
+#### 升级与捐赠开关
+
+- 没有手动配置密钥（包括升级后仍保留旧发布包默认配置）的实例，在每次启动时自动生成进程随机密钥。启动日志只记录来源和指纹，不输出原文。重启后，之前用进程密钥生成的认证参数会失效。
+- 要让可信浏览器、外部工具或多实例使用同一密钥，显式配置 `server.authEncryptKey`，通过安全渠道分发；不要使用旧发布包默认值。
+- 捐赠默认关闭。仅设置 `server.enableDonatedAccounts: true` 且启用数据库后，才允许提交和服务端选用捐赠账号。关闭不删除已有记录。旧的浏览器取号接口已移除。仅 123 云盘、小飞机和蓝奏优享可使用服务端捐赠池；需要在下载响应携带账号请求头的网盘暂不开放。
 
 #### 密钥作用说明
 
 - `server.authEncryptKey`
   - 作用：用于 `auth` 参数的 AES 加解密
-  - 要求：16位（AES-128）
+  - 要求：16、24 或 32 个 UTF-8 字节
 
 - `server.donatedAccountFailureTokenSignKey`
   - 作用：用于“捐赠账号失败计数 token”的 HMAC 签名/验签
@@ -474,7 +479,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtow
 > 注意: netdisk-fast-download.service中的ExecStart的路径改为实际路径
 ```shell
 cd ~
-wget -O netdisk-fast-download.zip https://github.com/qaiu/netdisk-fast-download/releases/download/v0.4.14/netdisk-fast-download-linux-amd64.zip
+wget -O netdisk-fast-download.zip https://github.com/qaiu/netdisk-fast-download/releases/download/v0.4.15/netdisk-fast-download-linux-amd64.zip
 unzip netdisk-fast-download.zip
 cd netdisk-fast-download
 bash service-install.sh
