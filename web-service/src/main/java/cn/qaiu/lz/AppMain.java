@@ -5,6 +5,7 @@ import cn.qaiu.db.pool.JDBCPoolInit;
 import cn.qaiu.lz.common.cache.CacheConfigLoader;
 import cn.qaiu.lz.common.cache.CacheManager;
 import cn.qaiu.lz.common.interceptorImpl.RateLimiter;
+import cn.qaiu.lz.common.util.AuthParamCodec;
 import cn.qaiu.lz.web.config.PlaygroundConfig;
 import cn.qaiu.lz.web.service.DbService;
 import cn.qaiu.lz.web.service.impl.ShoutServiceImpl;
@@ -90,6 +91,7 @@ public class AppMain {
      * @param jsonObject 配置
      */
     private static void exec(JsonObject jsonObject) {
+        AuthParamCodec.configure(jsonObject.getJsonObject(ConfigConstant.SERVER));
         WebClientVertxInit.init(VertxHolder.getVertxInstance());
         DatabindCodec.mapper().registerModule(new JavaTimeModule());
         // 演练场配置要先加载，后续启动流程才能按开关决定是否注册动态解析器。

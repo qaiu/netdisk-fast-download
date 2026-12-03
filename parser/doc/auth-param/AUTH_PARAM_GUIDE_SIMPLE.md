@@ -72,7 +72,7 @@
 ## 使用说明
 
 1. **编码流程**: JSON对象 → AES加密 → Base64编码 → URL编码
-2. **加密配置**: AES/ECB/PKCS5Padding, 密钥: `nfd_auth_key2026` (16位)
+2. **加密配置**: AES/ECB/PKCS5Padding, 密钥: 自建服务配置值（无公共默认值）
 3. **接口调用**: `GET /parser?url={分享链接}&pwd={提取码}&auth={加密认证参数}`
 
 
