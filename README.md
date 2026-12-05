@@ -34,7 +34,7 @@ QQ交流群：1017480890
 [公益解析，lz0站](https://lz0.qaiu.top)  
 [专业版](https://189.qaiu.top)  
 
-代理赞助商 · [Proxy-Seller](https://proxy-seller.com/?partner=5799A39425654D33)
+代理赞助商 [Proxy-Seller](https://proxy-seller.com/?partner=5799A39425654D33)
 
   
 ## 快速开始
