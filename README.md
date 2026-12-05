@@ -37,13 +37,11 @@ QQ交流群：1017480890
 ## 快速开始
 
 
-<p align="center">
-  <a href="https://proxy-seller.com/?partner=5799A39425654D33">
-    <img src="https://raw.githubusercontent.com/wujunwei928/parse-video-py/main/resources/proxy-seller-logo.png" alt="Proxy-Seller" width="120">
-  </a>
-  <br>
-  <sub>代理赞助商 · <a href="https://proxy-seller.com/?partner=5799A39425654D33">Proxy-Seller</a></sub>
-</p>
+<a href="https://proxy-seller.com/?partner=5799A39425654D33">
+<img src="https://raw.githubusercontent.com/wujunwei928/parse-video-py/main/resources/proxy-seller-logo.png" alt="Proxy-Seller" width="120">
+</a>
+
+代理赞助商 · [Proxy-Seller](https://proxy-seller.com/?partner=5799A39425654D33)
 
 以带提取码的分享链接为例（提取码 `1234`），链接中含 `#`、`&`，作为 `url` 参数传入前必须做 URL 编码：
 
