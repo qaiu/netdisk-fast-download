@@ -1,5 +1,13 @@
 # 一款网盘分享链接云解析快速下载服务  
 
+<p align="center">
+  <a href="https://proxy-seller.com/?partner=5799A39425654D33">
+    <img src="https://raw.githubusercontent.com/wujunwei928/parse-video-py/main/resources/proxy-seller-logo.png" alt="Proxy-Seller" width="120">
+  </a>
+  <br>
+  <sub>代理赞助商 · <a href="https://proxy-seller.com/?partner=5799A39425654D33">Proxy-Seller</a></sub>
+</p>
+
 > [!TIP]
 > 如果在线解析失败，可以试试 [NFD Client](https://github.com/qaiu/nfd-client-parser)，在本机解析网盘分享链接。[下载安装包](https://github.com/qaiu/nfd-client-parser/releases/latest)
 
