@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
-import { saveDownloadStream } from './streamDownload.js'
+const assert = require('node:assert/strict')
+const test = require('node:test')
+const { saveDownloadStream } = require('./streamDownload.js')
 
 function localFile(initial) {
   let saved = initial

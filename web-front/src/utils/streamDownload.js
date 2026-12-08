@@ -1,6 +1,6 @@
 // Resume without Content-Range by comparing the saved prefix against a new full response.
 // Only newly received bytes are written, and the prefix comparison uses one chunk at a time.
-export async function saveDownloadStream(url, handle, { signal, onProgress, total } = {}) {
+async function saveDownloadStream(url, handle, { signal, onProgress, total } = {}) {
   const existing = await handle.getFile()
   const response = await fetch(url, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
   const contentType = response.headers.get('content-type') || ''
@@ -66,3 +66,5 @@ export async function saveDownloadStream(url, handle, { signal, onProgress, tota
     reader.releaseLock()
   }
 }
+
+module.exports = { saveDownloadStream }
