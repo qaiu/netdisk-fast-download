@@ -14,6 +14,7 @@ import cn.qaiu.parser.IPanTool;
 import cn.qaiu.parser.ParserCreate;
 import cn.qaiu.parser.clientlink.ClientLinkGeneratorFactory;
 import cn.qaiu.parser.clientlink.ClientLinkType;
+import cn.qaiu.parser.impl.PcxTool;
 import cn.qaiu.vx.core.annotaions.Service;
 import cn.qaiu.vx.core.util.AsyncServiceUtil;
 import io.vertx.core.Future;
@@ -128,6 +129,15 @@ public class CacheServiceImpl implements CacheService {
                     // 初始化 otherParam（如果为空）
                     if (result.getOtherParam() == null) {
                         result.setOtherParam(new HashMap<>());
+                    }
+
+                    if ("pcx".equals(shareLinkInfo.getType())) {
+                        // 直链缓存不持久化下载请求头，按这次的分享页来源恢复。
+                        Map<String, String> headers = PcxTool.downloadHeaders(shareLinkInfo.getShareUrl());
+                        if (!headers.isEmpty()) {
+                            result.getOtherParam().put("downloadHeaders", headers);
+                            result.getOtherParam().put("needDownloader", true);
+                        }
                     }
 
                     // 生成下载命令（aria2、curl）
