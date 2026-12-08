@@ -120,6 +120,10 @@
             </p>
           </div>
 
+          <div v-if="chaoxingOfficialUrl" class="chaoxing-share-entry">
+            <span>也可在超星原页面查看</span>
+            <el-button size="small" @click="openUrl(chaoxingOfficialUrl)">打开超星页面</el-button>
+          </div>
           <StreamDownloadStatus :task="streamDownloadTask" @pause="pauseStreamDownload" />
 
           <!-- 解析结果 -->
@@ -638,6 +642,7 @@ import parserUrl from '../parserUrl1'
 import { openNoReferrer } from '../utils/openNoReferrer'
 import StreamDownloadStatus from '@/components/StreamDownloadStatus.vue'
 import { browserDownload, getDownloadMode, chaoxingSharePage } from '@/utils/browserDownload'
+import { normalizeShareUrl, chaoxingLinkKind } from '@/utils/shareInput'
 import parseResultMeta from '../utils/parseResultMeta'
 import fileTypeUtils from '@/utils/fileTypeUtils'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -821,6 +826,16 @@ export default {
     },
     hasDownloadHeaders() {
       return Object.values(this.parsedDownloadHeaders).some(value => typeof value === 'string' && value.trim())
+    },
+    chaoxingOfficialUrl() {
+      const link = normalizeShareUrl(this.link)
+      const kind = chaoxingLinkKind(link)
+      return kind === 'download' || kind === 'detail' ? link : ''
+    },
+    chaoxingBrowserUrl() {
+      const link = this.chaoxingOfficialUrl
+      const kind = chaoxingLinkKind(link)
+      return kind === 'download' || (kind === 'detail' && !/[?&]objectId=[a-f\d]{32}(?:[&#]|$)/.test(link)) ? link : ''
     },
     originalChaoxingPage() {
       return chaoxingSharePage(this.downloadShareSource)
@@ -1197,42 +1212,17 @@ export default {
       }
       this.link = trimmed
 
-      // 已经是直接链接：仍尝试从整段文本中抽出标准分享地址
-      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        const linkInfo = parserUrl.parseLink(trimmed)
-        if (linkInfo.link) {
-          this.link = linkInfo.link
-          const pwd = parserUrl.parsePwd(trimmed)
-          if (!this.password && pwd) {
-            this.password = pwd
-          }
-        }
-        return
-      }
-
-      // 尝试短格式
       const shortInfo = this.expandShortFormat(trimmed)
       if (shortInfo) {
         this.link = shortInfo.link
-        if (!this.password && shortInfo.pwd) {
-          this.password = shortInfo.pwd
-        }
-        this.$message.success(`已识别短格式并自动转换，网盘类型: ${shortInfo.name}`)
+        if (!this.password && shortInfo.pwd) this.password = shortInfo.pwd
         this.updateDirectLink()
         return
       }
 
-      // 从文本中自动提取链接
-      const linkInfo = parserUrl.parseLink(trimmed)
-      if (linkInfo.link) {
-        this.link = linkInfo.link
-        const pwd = parserUrl.parsePwd(trimmed)
-        if (!this.password && pwd) {
-          this.password = pwd
-        }
-        this.$message.success(`已从文本中识别到 ${linkInfo.name} 分享链接`)
-        this.updateDirectLink()
-      }
+      this.link = normalizeShareUrl(trimmed) || parserUrl.parseLink(trimmed).link || trimmed
+      const pwd = parserUrl.parsePwd(trimmed)
+      if (!this.password && pwd) this.password = pwd
     },
 
     // 粘贴事件：从粘贴的文本中自动提取链接
@@ -1303,6 +1293,11 @@ export default {
 
     // 文件解析
     async parseFile() {
+      this.normalizeShortcutInput()
+      if (this.chaoxingBrowserUrl) {
+        this.openUrl(this.chaoxingBrowserUrl)
+        return
+      }
       try {
         this.validateInput()
         
@@ -1362,6 +1357,11 @@ export default {
 
     // 目录解析
     async parseDirectory() {
+      this.normalizeShortcutInput()
+      if (chaoxingLinkKind(this.link)) {
+        this.$message.info('超星分享请使用「解析文件」或打开原分享页')
+        return
+      }
       try {
         this.validateInput()
         const params = { url: this.link }
@@ -1491,7 +1491,12 @@ export default {
           return
         }
         
-        const linkInfo = parserUrl.parseLink(text)
+        const parsed = parserUrl.parseLink(text)
+        const normalized = normalizeShareUrl(text)
+        const kind = chaoxingLinkKind(normalized)
+        const linkInfo = kind || parsed.link
+          ? { ...parsed, name: kind ? '超星云盘' : parsed.name, link: normalized || parsed.link }
+          : parsed
         const pwd = parserUrl.parsePwd(text) || ''
         
         if (linkInfo.link) {
@@ -2013,6 +2018,8 @@ export default {
 </script>
 
 <style>
+.chaoxing-share-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+
 [v-cloak] { display: none; }
 
 body {
