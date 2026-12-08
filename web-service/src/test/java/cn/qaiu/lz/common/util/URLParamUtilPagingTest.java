@@ -12,6 +12,13 @@ import static org.junit.Assert.assertEquals;
 public class URLParamUtilPagingTest {
 
     @Test
+    public void chaoxingShareKeepsEscapedQueryValues() throws Exception {
+        String share = "https://pan-yz.cldisk.com/v2/external/resourceDetail.html?signature=a%2Bb%3Dc&objectId=0123456789abcdef0123456789abcdef";
+        MultiMap params = MultiMap.caseInsensitiveMultiMap().add("url", share).add("pwd", "");
+        assertEquals(share, URLParamUtil.parserParams(request(params)));
+    }
+
+    @Test
     public void pagingParamsAreNotAppendedToShareUrl() {
         MultiMap params = MultiMap.caseInsensitiveMultiMap()
                 .add("url", "https://pan.lanzoui.com/b66477")

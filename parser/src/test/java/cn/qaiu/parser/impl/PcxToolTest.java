@@ -13,6 +13,17 @@ import static org.junit.Assert.assertTrue;
 
 public class PcxToolTest {
     @Test
+    public void recognizesNewResourceDetailsWithoutChangingTheShareUrl() {
+        String objectId = "0123456789abcdef0123456789abcdef";
+        String url = "https://pan-yz.cldisk.com/v2/external/resourceDetail.html?appid=test&objectId="
+                + objectId + "&signature=a%2Bb";
+        ShareLinkInfo share = ParserCreate.fromShareUrl(url).getShareLinkInfo();
+        assertEquals("pcx", share.getType());
+        assertEquals(objectId, share.getShareKey());
+        assertEquals(url, share.getShareUrl());
+    }
+
+    @Test
     public void downloadHeadersUseTheShareOriginWithoutQueryParameters() {
         for (String host : new String[]{"pan-yz.chaoxing.com", "pan-yz.cldisk.com"}) {
             String origin = "https://" + host + "/";

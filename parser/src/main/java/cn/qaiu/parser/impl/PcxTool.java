@@ -5,6 +5,7 @@ import cn.qaiu.entity.ShareLinkInfo;
 import cn.qaiu.parser.PanBase;
 import cn.qaiu.util.FileSizeConverter;
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonObject;
 
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -35,13 +36,25 @@ public class PcxTool extends PanBase {
             Pattern.compile("['\"]download['\"]\\s*:\\s*['\"]([^'\"]+)['\"]");
     private static final Pattern SHARE_ORIGIN_PATTERN =
             Pattern.compile("^(https://pan-yz\\.(?:chaoxing\\.com|cldisk\\.com))/");
+    private static final Pattern RESOURCE_DETAIL_PATTERN = Pattern.compile(
+            "^https://pan-yz\\.(?:chaoxing\\.com|cldisk\\.com)/v2/external/resourceDetail\\.html\\?");
+    private static final Pattern OBJECT_ID_IN_QUERY = Pattern.compile("[?&]objectId=([a-fA-F0-9]{32})(?=[&#]|$)");
 
     public PcxTool(ShareLinkInfo shareLinkInfo) {
         super(shareLinkInfo);
     }
 
     public Future<String> parse() {
-        client.getAbs(shareLinkInfo.getShareUrl())
+        String shareUrl = shareLinkInfo.getShareUrl();
+        if (shareUrl != null && RESOURCE_DETAIL_PATTERN.matcher(shareUrl).find()) {
+            Matcher objectId = OBJECT_ID_IN_QUERY.matcher(shareUrl);
+            if (!objectId.find()) {
+                fail("该超星分享请在原页面打开");
+                return promise.future();
+            }
+            return parseResourceDetail(objectId.group(1), shareUrl);
+        }
+        client.getAbs(shareUrl)
                 .send().onSuccess(res -> {
                     String body = res.bodyAsString();
                     try {
@@ -56,6 +69,39 @@ public class PcxTool extends PanBase {
                         fail("解析文件信息失败: {}", e.getMessage());
                     }
                 }).onFailure(handleFail(shareLinkInfo.getShareUrl()));
+        return promise.future();
+    }
+
+    private Future<String> parseResourceDetail(String objectId, String shareUrl) {
+        String apiUrl = "https://contestyd.chaoxing.com/app/files/" + objectId + "/getYunFiles?key=allData";
+        client.getAbs(apiUrl).putHeader("Referer", shareUrl).send().onSuccess(response -> {
+            try {
+                if (response.statusCode() != 200) {
+                    fail("未获取到超星下载地址，请在原分享页查看文件");
+                    return;
+                }
+                JsonObject body = response.bodyAsJsonObject();
+                JsonObject data = body.getJsonObject("data");
+                String download = data == null ? null : data.getString("download");
+                if (body.getInteger("result", 0) != 1 || download == null || download.isBlank()) {
+                    fail("未获取到超星下载地址，请在原分享页查看文件");
+                    return;
+                }
+                FileInfo fileInfo = new FileInfo();
+                fileInfo.setFileId(objectId);
+                fileInfo.setPanType(shareLinkInfo.getType());
+                fileInfo.setFileName(data.getString("filename"));
+                Long size = data.getLong("length");
+                if (size != null) {
+                    fileInfo.setSize(size);
+                    fileInfo.setSizeStr(FileSizeConverter.convertToReadableSize(size));
+                }
+                shareLinkInfo.getOtherParam().put("fileInfo", fileInfo);
+                completeWithMeta(download.replaceFirst("^http://", "https://"), downloadHeaders(shareUrl));
+            } catch (Exception e) {
+                fail("未能读取超星文件详情，请在原分享页查看文件");
+            }
+        }).onFailure(handleFail(apiUrl));
         return promise.future();
     }
 

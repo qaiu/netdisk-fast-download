@@ -49,8 +49,10 @@ public class URLParamUtil {
      * @return 重新拼接后的完整URL
      */
     private static String handleTruncatedUrl(String encodedUrl, MultiMap params) {
-        // 对URL进行解码，以便获取完整的URL
-        String decodedUrl = URLDecoder.decode(encodedUrl, StandardCharsets.UTF_8);
+        // Vert.x 已解码外层 url 参数，超星新版分享内部的转义值参与签名。
+        boolean signedChaoxingShare = encodedUrl.startsWith("https://pan-yz.chaoxing.com/v2/external/resourceDetail.html?")
+                || encodedUrl.startsWith("https://pan-yz.cldisk.com/v2/external/resourceDetail.html?");
+        String decodedUrl = signedChaoxingShare ? encodedUrl : URLDecoder.decode(encodedUrl, StandardCharsets.UTF_8);
 
         // 如果URL已经包含查询参数，不需要额外拼接
         if (params.contains("pwd")) {
