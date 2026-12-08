@@ -143,6 +143,13 @@
                           <el-icon style="margin-right: 4px;"><Download /></el-icon> 下载
                         </el-button>
                       </el-tooltip>
+                      <el-button v-if="canStreamDownload" size="small" :loading="streamDownloadBusy"
+                        @click="handleStreamDownload">
+                        流式保存 / 续传
+                      </el-button>
+                      <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
+                        暂停
+                      </el-button>
                       <el-button @click="openUrl(getPreviewLink())" type="default" size="small"
                         :disabled="needsDownloader">
                         <el-icon style="margin-right: 4px;"><View /></el-icon> 预览
@@ -158,6 +165,7 @@
                     </div>
                   </div>
                 </template>
+                <p v-if="streamDownloadBusy" role="status">{{ streamDownloadStatus }}</p>
                 <el-input :value="downloadUrl" readonly>
                   <template #append>
                     <el-tooltip :disabled="!needsDownloader"
@@ -632,6 +640,7 @@ import ViewModeSwitch from '@/components/ViewModeSwitch'
 import DownloadDialog from '@/components/DownloadDialog'
 import parserUrl from '../parserUrl1'
 import { openNoReferrer } from '../utils/openNoReferrer'
+import { saveDownloadStream } from '../utils/streamDownload'
 import parseResultMeta from '../utils/parseResultMeta'
 import fileTypeUtils from '@/utils/fileTypeUtils'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -740,6 +749,9 @@ export default {
       aria2Testing: false,
       aria2AutoDetecting: false,
       aria2Downloading: false,
+      streamDownloadBusy: false,
+      streamDownloadController: null,
+      streamDownloadStatus: '',
       aria2ConfigForm: {
         downloaderType: 'aria2',
         rpcUrl: 'http://localhost:6800/jsonrpc',
@@ -807,6 +819,11 @@ export default {
         thunder: '迅雷'
       }
       return map[this.aria2ConfigForm.downloaderType] || 'Aria2'
+    },
+    canStreamDownload() {
+      return typeof window.showSaveFilePicker === 'function' && /^https?:\/\//i.test(this.downloadUrl || '') &&
+        !this.needsDownloader && !/^https:\/\/pan-yz\.(?:chaoxing\.com|cldisk\.com)\//i.test(this.link || '') &&
+        this.parseResult?.data?.fileInfo?.panType !== 'pcx'
     },
     // 带 Cookie 的直链浏览器带不上，仍走下载器。
     // 夸克 / UC 的公开 H5 文件地址没有 Cookie，允许浏览器打开；文件名在 URL 的 filename 上
@@ -1900,6 +1917,39 @@ export default {
         this.$message.error('发送失败：' + e.message)
       } finally {
         this.aria2Downloading = false
+      }
+    },
+    async handleStreamDownload() {
+      if (this.streamDownloadBusy || !this.canStreamDownload) return
+      const url = this.downloadUrl
+      const info = this.parseResult?.data?.fileInfo || {}
+      const suggestedName = String(info.fileName || 'download').replace(/[\\/:*?"<>|]/g, '_')
+      const size = Number(info.size)
+      this.streamDownloadBusy = true
+      this.streamDownloadStatus = '选择新文件，或选择上次暂停的文件继续'
+      try {
+        const handle = await window.showSaveFilePicker({ suggestedName })
+        const controller = new AbortController()
+        this.streamDownloadController = controller
+        this.streamDownloadStatus = '正在连接下载地址'
+        await saveDownloadStream(url, handle, {
+          signal: controller.signal,
+          total: Number.isSafeInteger(size) && size > 0 ? size : undefined,
+          onProgress: (position, existing) => {
+            const phase = position < existing ? '正在校验已保存部分' : '正在保存'
+            this.streamDownloadStatus = `${phase} ${(position / 1048576).toFixed(1)} MiB`
+          }
+        })
+        this.$message.success('文件已保存')
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          if (this.streamDownloadController) this.$message.info('已暂停，下次选择同一文件继续')
+        } else {
+          this.$message.error(error.message || '流式下载失败')
+        }
+      } finally {
+        this.streamDownloadBusy = false
+        this.streamDownloadController = null
       }
     },
     openUrl(url) {
