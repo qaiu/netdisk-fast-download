@@ -120,6 +120,13 @@
             </p>
           </div>
 
+          <div v-if="streamDownloadBusy" class="stream-download-status">
+            <p role="status">{{ streamDownloadStatus }}</p>
+            <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
+              暂停
+            </el-button>
+          </div>
+
           <!-- 解析结果 -->
           <div v-if="parseResult.code" style="margin-top: 10px">
             <strong :style="parseResult.code === 200 ? 'color:var(--el-color-success)' : 'color:var(--el-color-danger)'">
@@ -147,9 +154,6 @@
                         @click="handleStreamDownload">
                         流式保存 / 续传
                       </el-button>
-                      <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
-                        暂停
-                      </el-button>
                       <el-button @click="openUrl(getPreviewLink())" type="default" size="small"
                         :disabled="needsDownloader">
                         <el-icon style="margin-right: 4px;"><View /></el-icon> 预览
@@ -165,7 +169,6 @@
                     </div>
                   </div>
                 </template>
-                <p v-if="streamDownloadBusy" role="status">{{ streamDownloadStatus }}</p>
                 <el-input :value="downloadUrl" readonly>
                   <template #append>
                     <el-tooltip :disabled="!needsDownloader"
@@ -2016,6 +2019,7 @@ export default {
   },
 
   beforeUnmount() {
+    this.streamDownloadController?.abort()
     if (this._onFocusHandler) {
       window.removeEventListener('focus', this._onFocusHandler)
     }
@@ -2035,6 +2039,12 @@ export default {
 </script>
 
 <style>
+.stream-download-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 [v-cloak] { display: none; }
 
 body {
