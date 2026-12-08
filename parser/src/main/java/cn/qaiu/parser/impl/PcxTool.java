@@ -6,6 +6,7 @@ import cn.qaiu.parser.PanBase;
 import cn.qaiu.util.FileSizeConverter;
 import io.vertx.core.Future;
 
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,6 +33,8 @@ public class PcxTool extends PanBase {
             Pattern.compile("['\"]thumbnail['\"]\\s*:\\s*['\"]([^'\"]+)['\"]");
     private static final Pattern DOWNLOAD_PATTERN =
             Pattern.compile("['\"]download['\"]\\s*:\\s*['\"]([^'\"]+)['\"]");
+    private static final Pattern SHARE_ORIGIN_PATTERN =
+            Pattern.compile("^(https://pan-yz\\.(?:chaoxing\\.com|cldisk\\.com))/");
 
     public PcxTool(ShareLinkInfo shareLinkInfo) {
         super(shareLinkInfo);
@@ -42,13 +45,10 @@ public class PcxTool extends PanBase {
                 .send().onSuccess(res -> {
                     String body = res.bodyAsString();
                     try {
-                        // 提取文件信息
                         setFileInfo(body);
-                        
-                        // 直接用正则提取download链接
                         String download = extractDownloadUrl(body);
                         if (download != null && download.contains("fn=")) {
-                            complete(download);
+                            completeWithMeta(download, downloadHeaders(shareLinkInfo.getShareUrl()));
                         } else {
                             fail("获取下载链接失败");
                         }
@@ -57,6 +57,16 @@ public class PcxTool extends PanBase {
                     }
                 }).onFailure(handleFail(shareLinkInfo.getShareUrl()));
         return promise.future();
+    }
+
+    /** 从分享页来源构造下载头，供解析和直链缓存命中时复用。 */
+    public static Map<String, String> downloadHeaders(String shareUrl) {
+        if (shareUrl == null) {
+            return Map.of();
+        }
+        // 与浏览器跨站下载时发送的来源一致，避免把分享页查询参数带给下载器。
+        Matcher shareOrigin = SHARE_ORIGIN_PATTERN.matcher(shareUrl);
+        return shareOrigin.find() ? Map.of("Referer", shareOrigin.group(1) + "/") : Map.of();
     }
 
     /**
