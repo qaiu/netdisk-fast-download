@@ -120,6 +120,12 @@
             </p>
           </div>
 
+          <div v-if="chaoxingOfficialUrl" class="chaoxing-share-entry">
+            <span>也可在超星原页面查看</span>
+            <el-button size="small" @click="openUrl(chaoxingOfficialUrl)">打开超星页面</el-button>
+          </div>
+          <StreamDownloadStatus :task="streamDownloadTask" @pause="pauseStreamDownload" />
+
           <!-- 解析结果 -->
           <div v-if="parseResult.code" style="margin-top: 10px">
             <strong :style="parseResult.code === 200 ? 'color:var(--el-color-success)' : 'color:var(--el-color-danger)'">
@@ -136,13 +142,15 @@
                   <div style="display: flex; align-items: center; justify-content: space-between;">
                     <span>下载链接</span>
                     <div style="display: flex; gap: 8px;">
-                      <el-tooltip :disabled="!needsDownloader"
-                        content="该网盘需使用下载器下载" placement="top">
-                        <el-button @click="openUrl(downloadUrl)" type="primary" size="small"
-                          :disabled="needsDownloader">
-                          <el-icon style="margin-right: 4px;"><Download /></el-icon> 下载
-                        </el-button>
-                      </el-tooltip>
+                      <el-button @click="downloadParsedFile" type="primary" size="small" :loading="!!streamDownloadTask">
+                        <el-icon style="margin-right: 4px;"><Download /></el-icon> 下载
+                      </el-button>
+                      <el-button v-if="downloadMode === 'stream'" size="small" @click="openUrl(downloadUrl)">
+                        直接下载
+                      </el-button>
+                      <el-button v-if="originalChaoxingPage && hasDownloadHeaders" size="small" @click="openUrl(originalChaoxingPage)">
+                        打开超星分享页
+                      </el-button>
                       <el-button @click="openUrl(getPreviewLink())" type="default" size="small"
                         :disabled="needsDownloader">
                         <el-icon style="margin-right: 4px;"><View /></el-icon> 预览
@@ -151,7 +159,7 @@
                         content="下载器未连接，请点击右上角「下载器」配置" placement="top">
                         <el-button
                           @click="handleAria2Download" :loading="aria2Downloading"
-                          type="success" size="small" :disabled="!aria2Connected">
+                          type="success" size="small" :disabled="!aria2Connected || (isChaoxingDownload && !hasDownloadHeaders)">
                           <el-icon style="margin-right: 4px;"><Download /></el-icon> 发送到下载器
                         </el-button>
                       </el-tooltip>
@@ -632,6 +640,9 @@ import ViewModeSwitch from '@/components/ViewModeSwitch'
 import DownloadDialog from '@/components/DownloadDialog'
 import parserUrl from '../parserUrl1'
 import { openNoReferrer } from '../utils/openNoReferrer'
+import StreamDownloadStatus from '@/components/StreamDownloadStatus.vue'
+import { browserDownload, getDownloadMode, chaoxingSharePage } from '@/utils/browserDownload'
+import { normalizeShareUrl, chaoxingLinkKind } from '@/utils/shareInput'
 import parseResultMeta from '../utils/parseResultMeta'
 import fileTypeUtils from '@/utils/fileTypeUtils'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -641,8 +652,8 @@ import { PREVIEW_BASE_URL } from '@/utils/constants'
 
 export default {
   name: 'Home',
-  components: { DarkMode, DirectoryTree, ViewModeSwitch, DownloadDialog },
-  mixins: [fileTypeUtils],
+  components: { DarkMode, DirectoryTree, ViewModeSwitch, DownloadDialog, StreamDownloadStatus },
+  mixins: [fileTypeUtils, browserDownload],
   data() {
     return {
       baseAPI: `${location.protocol}//${location.host}`,
@@ -740,6 +751,7 @@ export default {
       aria2Testing: false,
       aria2AutoDetecting: false,
       aria2Downloading: false,
+      downloadShareSource: '',
       aria2ConfigForm: {
         downloaderType: 'aria2',
         rpcUrl: 'http://localhost:6800/jsonrpc',
@@ -808,22 +820,41 @@ export default {
       }
       return map[this.aria2ConfigForm.downloaderType] || 'Aria2'
     },
-    // 带 Cookie 的直链浏览器带不上，仍走下载器。
-    // 夸克 / UC 的公开 H5 文件地址没有 Cookie，允许浏览器打开；文件名在 URL 的 filename 上
-    // （跨域时 a[download] 无效，不能靠它改名）。
-    needsDownloader() {
+    parsedDownloadHeaders() {
       const data = this.parseResult?.data
-      const pan = (this.getCurrentPanType() || '').toLowerCase()
-      const headers = data && (data.downloadHeaders || data.otherParam?.downloadHeaders)
-      const hasCookie = !!(headers && (headers.cookie || headers.Cookie))
-      if (pan === 'uc' || pan === 'qk') {
-        if (!data) return true
-        if (hasCookie) return true
-        return !!(data.needDownloader || data.otherParam?.needDownloader)
-      }
-      if (!data) return false
-      if (data.needDownloader || data.otherParam?.needDownloader) return true
-      return hasCookie
+      return { ...data?.otherParam?.downloadHeaders, ...data?.downloadHeaders }
+    },
+    hasDownloadHeaders() {
+      return Object.values(this.parsedDownloadHeaders).some(value => typeof value === 'string' && value.trim())
+    },
+    chaoxingOfficialUrl() {
+      const link = normalizeShareUrl(this.link)
+      const kind = chaoxingLinkKind(link)
+      return kind === 'download' || kind === 'detail' ? link : ''
+    },
+    chaoxingBrowserUrl() {
+      const link = this.chaoxingOfficialUrl
+      const kind = chaoxingLinkKind(link)
+      return kind === 'download' || (kind === 'detail' && !/[?&]objectId=[a-f\d]{32}(?:[&#]|$)/.test(link)) ? link : ''
+    },
+    originalChaoxingPage() {
+      return chaoxingSharePage(this.downloadShareSource)
+    },
+    isChaoxingDownload() {
+      return !!this.originalChaoxingPage || this.parseResult?.data?.fileInfo?.panType === 'pcx'
+    },
+    downloadMode() {
+      const data = this.parseResult?.data
+      return getDownloadMode({
+        url: this.downloadUrl,
+        panType: this.isChaoxingDownload ? 'pcx' : data?.fileInfo?.panType,
+        headers: this.parsedDownloadHeaders,
+        requiresDownloader: data?.needDownloader || data?.otherParam?.needDownloader,
+        canSave: typeof window.showSaveFilePicker === 'function'
+      })
+    },
+    needsDownloader() {
+      return this.downloadMode === 'downloader'
     }
   },
   methods: {
@@ -1181,42 +1212,17 @@ export default {
       }
       this.link = trimmed
 
-      // 已经是直接链接：仍尝试从整段文本中抽出标准分享地址
-      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-        const linkInfo = parserUrl.parseLink(trimmed)
-        if (linkInfo.link) {
-          this.link = linkInfo.link
-          const pwd = parserUrl.parsePwd(trimmed)
-          if (!this.password && pwd) {
-            this.password = pwd
-          }
-        }
-        return
-      }
-
-      // 尝试短格式
       const shortInfo = this.expandShortFormat(trimmed)
       if (shortInfo) {
         this.link = shortInfo.link
-        if (!this.password && shortInfo.pwd) {
-          this.password = shortInfo.pwd
-        }
-        this.$message.success(`已识别短格式并自动转换，网盘类型: ${shortInfo.name}`)
+        if (!this.password && shortInfo.pwd) this.password = shortInfo.pwd
         this.updateDirectLink()
         return
       }
 
-      // 从文本中自动提取链接
-      const linkInfo = parserUrl.parseLink(trimmed)
-      if (linkInfo.link) {
-        this.link = linkInfo.link
-        const pwd = parserUrl.parsePwd(trimmed)
-        if (!this.password && pwd) {
-          this.password = pwd
-        }
-        this.$message.success(`已从文本中识别到 ${linkInfo.name} 分享链接`)
-        this.updateDirectLink()
-      }
+      this.link = normalizeShareUrl(trimmed) || parserUrl.parseLink(trimmed).link || trimmed
+      const pwd = parserUrl.parsePwd(trimmed)
+      if (!this.password && pwd) this.password = pwd
     },
 
     // 粘贴事件：从粘贴的文本中自动提取链接
@@ -1287,6 +1293,11 @@ export default {
 
     // 文件解析
     async parseFile() {
+      this.normalizeShortcutInput()
+      if (this.chaoxingBrowserUrl) {
+        this.openUrl(this.chaoxingBrowserUrl)
+        return
+      }
       try {
         this.validateInput()
         
@@ -1329,6 +1340,7 @@ export default {
         const result = await this.callAPI('/json/parser', params)
         this.parseResult = result
         this.downloadUrl = result.data?.directLink
+        this.downloadShareSource = params.url
         // 提取命令行参数
         const otherParam = result.data?.otherParam || {}
         this.aria2Command = otherParam.aria2Command || ''
@@ -1337,21 +1349,6 @@ export default {
         this.activeDebugCommands = []
         // 更新智能直链（包含认证参数）
         this.updateDirectLink()
-        // 如果需要下载器（含特殊头），弹出下载器对话框
-        const needDownloader = !!(result.data?.needDownloader || otherParam.needDownloader
-          || otherParam.downloadHeaders?.cookie || otherParam.downloadHeaders?.Cookie)
-        if (needDownloader) {
-          this.downloadDialogInfo = {
-            downloadUrl: result.data.directLink,
-            fileName: result.data.fileInfo?.fileName || result.data.fileName || '',
-            downloadHeaders: result.data.downloadHeaders || otherParam.downloadHeaders || {},
-            aria2Command: this.aria2Command,
-            curlCommand: this.curlCommand,
-            aria2JsonRpc: this.aria2JsonRpc,
-            needDownloader: true
-          }
-          this.downloadDialogVisible = true
-        }
         this.$message.success('文件解析成功！')
       } catch (error) {
         console.error('文件解析失败:', error)
@@ -1360,6 +1357,11 @@ export default {
 
     // 目录解析
     async parseDirectory() {
+      this.normalizeShortcutInput()
+      if (chaoxingLinkKind(this.link)) {
+        this.$message.info('超星分享请使用「解析文件」或打开原分享页')
+        return
+      }
       try {
         this.validateInput()
         const params = { url: this.link }
@@ -1489,7 +1491,12 @@ export default {
           return
         }
         
-        const linkInfo = parserUrl.parseLink(text)
+        const parsed = parserUrl.parseLink(text)
+        const normalized = normalizeShareUrl(text)
+        const kind = chaoxingLinkKind(normalized)
+        const linkInfo = kind || parsed.link
+          ? { ...parsed, name: kind ? '超星云盘' : parsed.name, link: normalized || parsed.link }
+          : parsed
         const pwd = parserUrl.parsePwd(text) || ''
         
         if (linkInfo.link) {
@@ -1892,7 +1899,7 @@ export default {
       if (!this.downloadUrl) return
       this.aria2Downloading = true
       try {
-        const headers = this.parseResult.data?.otherParam?.downloadHeaders || {}
+        const headers = this.parsedDownloadHeaders
         const fileName = this.parseResult.data?.fileInfo?.fileName || ''
         await addDownload(this.downloadUrl, headers, fileName, this.aria2ConfigForm)
         this.$message.success('已发送到下载器')
@@ -1901,6 +1908,32 @@ export default {
       } finally {
         this.aria2Downloading = false
       }
+    },
+    downloadParsedFile() {
+      if (!this.downloadUrl || this.streamDownloadTask) return
+      const data = this.parseResult.data || {}
+      if (this.downloadMode === 'stream') {
+        return this.startStreamDownload(this.downloadUrl, data.fileInfo)
+      }
+      if (this.downloadMode === 'native') {
+        this.openUrl(this.downloadUrl)
+        return
+      }
+      if (this.isChaoxingDownload && !this.hasDownloadHeaders) {
+        if (this.originalChaoxingPage) this.openUrl(this.originalChaoxingPage)
+        else this.$message.warning('请从超星原分享页下载')
+        return
+      }
+      this.downloadDialogInfo = {
+        downloadUrl: this.downloadUrl,
+        fileName: data.fileInfo?.fileName || data.fileName || '',
+        downloadHeaders: this.parsedDownloadHeaders,
+        aria2Command: this.aria2Command,
+        curlCommand: this.curlCommand,
+        aria2JsonRpc: this.aria2JsonRpc,
+        needDownloader: true
+      }
+      this.downloadDialogVisible = true
     },
     openUrl(url) {
       openNoReferrer(url)
@@ -1985,6 +2018,8 @@ export default {
 </script>
 
 <style>
+.chaoxing-share-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+
 [v-cloak] { display: none; }
 
 body {
