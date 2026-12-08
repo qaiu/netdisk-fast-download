@@ -121,10 +121,18 @@
           </div>
 
           <div v-if="streamDownloadBusy" class="stream-download-status">
-            <p role="status">{{ streamDownloadStatus }}</p>
-            <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
-              暂停
-            </el-button>
+            <div class="stream-download-status-row">
+              <p role="status">{{ streamDownloadStatus }}</p>
+              <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
+                暂停
+              </el-button>
+            </div>
+            <el-progress v-if="streamDownloadController"
+              aria-label="文件下载进度"
+              :aria-hidden="streamDownloadTotal ? undefined : 'true'"
+              :percentage="streamDownloadTotal ? streamDownloadPercent : 35"
+              :indeterminate="!streamDownloadTotal"
+              :show-text="!!streamDownloadTotal" />
           </div>
 
           <!-- 解析结果 -->
@@ -755,6 +763,8 @@ export default {
       streamDownloadBusy: false,
       streamDownloadController: null,
       streamDownloadStatus: '',
+      streamDownloadTotal: 0,
+      streamDownloadPercent: 0,
       aria2ConfigForm: {
         downloaderType: 'aria2',
         rpcUrl: 'http://localhost:6800/jsonrpc',
@@ -1928,7 +1938,10 @@ export default {
       const info = this.parseResult?.data?.fileInfo || {}
       const suggestedName = String(info.fileName || 'download').replace(/[\\/:*?"<>|]/g, '_')
       const size = Number(info.size)
+      const total = Number.isSafeInteger(size) && size > 0 ? size : 0
       this.streamDownloadBusy = true
+      this.streamDownloadTotal = total
+      this.streamDownloadPercent = 0
       this.streamDownloadStatus = '选择新文件，或选择上次暂停的文件继续'
       try {
         const handle = await window.showSaveFilePicker({ suggestedName })
@@ -1937,10 +1950,14 @@ export default {
         this.streamDownloadStatus = '正在连接下载地址'
         await saveDownloadStream(url, handle, {
           signal: controller.signal,
-          total: Number.isSafeInteger(size) && size > 0 ? size : undefined,
+          total,
           onProgress: (position, existing) => {
-            const phase = position < existing ? '正在校验已保存部分' : '正在保存'
-            this.streamDownloadStatus = `${phase} ${(position / 1048576).toFixed(1)} MiB`
+            const phase = position <= existing ? '正在校验已保存部分' : '正在保存'
+            const processedSize = (position / 1048576).toFixed(1)
+            this.streamDownloadPercent = total ? Math.floor(position / total * 100) : 0
+            this.streamDownloadStatus = total
+              ? `${phase} ${processedSize} / ${(total / 1048576).toFixed(1)} MiB`
+              : `${phase} ${processedSize} MiB`
           }
         })
         this.$message.success('文件已保存')
@@ -2040,9 +2057,18 @@ export default {
 
 <style>
 .stream-download-status {
+  margin: 16px 0;
+}
+
+.stream-download-status-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-bottom: 6px;
+}
+
+.stream-download-status-row p {
+  margin: 0;
 }
 
 [v-cloak] { display: none; }
