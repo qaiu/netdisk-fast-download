@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
 const { saveDownloadStream } = require('./streamDownload.js')
+const { getDownloadMode, chaoxingSharePage } = require('./browserDownload.js')
 
 function localFile(initial) {
   let saved = initial
@@ -58,4 +59,15 @@ test('never appends a different file or an HTML error page', async (t) => {
   }))
   await assert.rejects(saveDownloadStream('https://example.test/file', file), /未收到可保存的文件/)
   assert.equal(file.contents(), 'abc')
+})
+
+test('prefers browser streaming only when the link can be opened without special headers', () => {
+  const plain = { url: 'https://example.test/file', canSave: true }
+  assert.equal(getDownloadMode(plain), 'stream')
+  assert.equal(getDownloadMode({ ...plain, canSave: false }), 'native')
+  assert.equal(getDownloadMode({ ...plain, url: 'blob:test' }), 'native')
+  assert.equal(getDownloadMode({ ...plain, panType: 'pcx' }), 'downloader')
+  assert.equal(getDownloadMode({ ...plain, headers: { Referer: 'https://example.test/' } }), 'downloader')
+  assert.equal(getDownloadMode({ ...plain, requiresDownloader: true }), 'downloader')
+  assert.equal(chaoxingSharePage('https://pan-yz.cldisk.com.example.test/external/m/file/123'), '')
 })

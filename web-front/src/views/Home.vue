@@ -120,20 +120,7 @@
             </p>
           </div>
 
-          <div v-if="streamDownloadBusy" class="stream-download-status">
-            <div class="stream-download-status-row">
-              <p role="status">{{ streamDownloadStatus }}</p>
-              <el-button v-if="streamDownloadController" size="small" @click="streamDownloadController.abort()">
-                暂停
-              </el-button>
-            </div>
-            <el-progress v-if="streamDownloadController"
-              aria-label="文件下载进度"
-              :aria-hidden="streamDownloadTotal ? undefined : 'true'"
-              :percentage="streamDownloadTotal ? streamDownloadPercent : 35"
-              :indeterminate="!streamDownloadTotal"
-              :show-text="!!streamDownloadTotal" />
-          </div>
+          <StreamDownloadStatus :task="streamDownloadTask" @pause="pauseStreamDownload" />
 
           <!-- 解析结果 -->
           <div v-if="parseResult.code" style="margin-top: 10px">
@@ -151,16 +138,14 @@
                   <div style="display: flex; align-items: center; justify-content: space-between;">
                     <span>下载链接</span>
                     <div style="display: flex; gap: 8px;">
-                      <el-tooltip :disabled="!needsDownloader"
-                        content="该网盘需使用下载器下载" placement="top">
-                        <el-button @click="openUrl(downloadUrl)" type="primary" size="small"
-                          :disabled="needsDownloader">
-                          <el-icon style="margin-right: 4px;"><Download /></el-icon> 下载
-                        </el-button>
-                      </el-tooltip>
-                      <el-button v-if="canStreamDownload" size="small" :loading="streamDownloadBusy"
-                        @click="handleStreamDownload">
-                        流式保存 / 续传
+                      <el-button @click="downloadParsedFile" type="primary" size="small" :loading="!!streamDownloadTask">
+                        <el-icon style="margin-right: 4px;"><Download /></el-icon> 下载
+                      </el-button>
+                      <el-button v-if="downloadMode === 'stream'" size="small" @click="openUrl(downloadUrl)">
+                        直接下载
+                      </el-button>
+                      <el-button v-if="originalChaoxingPage && hasDownloadHeaders" size="small" @click="openUrl(originalChaoxingPage)">
+                        打开超星分享页
                       </el-button>
                       <el-button @click="openUrl(getPreviewLink())" type="default" size="small"
                         :disabled="needsDownloader">
@@ -170,7 +155,7 @@
                         content="下载器未连接，请点击右上角「下载器」配置" placement="top">
                         <el-button
                           @click="handleAria2Download" :loading="aria2Downloading"
-                          type="success" size="small" :disabled="!aria2Connected">
+                          type="success" size="small" :disabled="!aria2Connected || (isChaoxingDownload && !hasDownloadHeaders)">
                           <el-icon style="margin-right: 4px;"><Download /></el-icon> 发送到下载器
                         </el-button>
                       </el-tooltip>
@@ -651,7 +636,8 @@ import ViewModeSwitch from '@/components/ViewModeSwitch'
 import DownloadDialog from '@/components/DownloadDialog'
 import parserUrl from '../parserUrl1'
 import { openNoReferrer } from '../utils/openNoReferrer'
-import { saveDownloadStream } from '../utils/streamDownload'
+import StreamDownloadStatus from '@/components/StreamDownloadStatus.vue'
+import { browserDownload, getDownloadMode, chaoxingSharePage } from '@/utils/browserDownload'
 import parseResultMeta from '../utils/parseResultMeta'
 import fileTypeUtils from '@/utils/fileTypeUtils'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -661,8 +647,8 @@ import { PREVIEW_BASE_URL } from '@/utils/constants'
 
 export default {
   name: 'Home',
-  components: { DarkMode, DirectoryTree, ViewModeSwitch, DownloadDialog },
-  mixins: [fileTypeUtils],
+  components: { DarkMode, DirectoryTree, ViewModeSwitch, DownloadDialog, StreamDownloadStatus },
+  mixins: [fileTypeUtils, browserDownload],
   data() {
     return {
       baseAPI: `${location.protocol}//${location.host}`,
@@ -760,11 +746,7 @@ export default {
       aria2Testing: false,
       aria2AutoDetecting: false,
       aria2Downloading: false,
-      streamDownloadBusy: false,
-      streamDownloadController: null,
-      streamDownloadStatus: '',
-      streamDownloadTotal: 0,
-      streamDownloadPercent: 0,
+      downloadShareSource: '',
       aria2ConfigForm: {
         downloaderType: 'aria2',
         rpcUrl: 'http://localhost:6800/jsonrpc',
@@ -833,27 +815,31 @@ export default {
       }
       return map[this.aria2ConfigForm.downloaderType] || 'Aria2'
     },
-    canStreamDownload() {
-      return typeof window.showSaveFilePicker === 'function' && /^https?:\/\//i.test(this.downloadUrl || '') &&
-        !this.needsDownloader && !/^https:\/\/pan-yz\.(?:chaoxing\.com|cldisk\.com)\//i.test(this.link || '') &&
-        this.parseResult?.data?.fileInfo?.panType !== 'pcx'
-    },
-    // 带 Cookie 的直链浏览器带不上，仍走下载器。
-    // 夸克 / UC 的公开 H5 文件地址没有 Cookie，允许浏览器打开；文件名在 URL 的 filename 上
-    // （跨域时 a[download] 无效，不能靠它改名）。
-    needsDownloader() {
+    parsedDownloadHeaders() {
       const data = this.parseResult?.data
-      const pan = (this.getCurrentPanType() || '').toLowerCase()
-      const headers = data && (data.downloadHeaders || data.otherParam?.downloadHeaders)
-      const hasCookie = !!(headers && (headers.cookie || headers.Cookie))
-      if (pan === 'uc' || pan === 'qk') {
-        if (!data) return true
-        if (hasCookie) return true
-        return !!(data.needDownloader || data.otherParam?.needDownloader)
-      }
-      if (!data) return false
-      if (data.needDownloader || data.otherParam?.needDownloader) return true
-      return hasCookie
+      return { ...data?.otherParam?.downloadHeaders, ...data?.downloadHeaders }
+    },
+    hasDownloadHeaders() {
+      return Object.values(this.parsedDownloadHeaders).some(value => typeof value === 'string' && value.trim())
+    },
+    originalChaoxingPage() {
+      return chaoxingSharePage(this.downloadShareSource)
+    },
+    isChaoxingDownload() {
+      return !!this.originalChaoxingPage || this.parseResult?.data?.fileInfo?.panType === 'pcx'
+    },
+    downloadMode() {
+      const data = this.parseResult?.data
+      return getDownloadMode({
+        url: this.downloadUrl,
+        panType: this.isChaoxingDownload ? 'pcx' : data?.fileInfo?.panType,
+        headers: this.parsedDownloadHeaders,
+        requiresDownloader: data?.needDownloader || data?.otherParam?.needDownloader,
+        canSave: typeof window.showSaveFilePicker === 'function'
+      })
+    },
+    needsDownloader() {
+      return this.downloadMode === 'downloader'
     }
   },
   methods: {
@@ -1359,6 +1345,7 @@ export default {
         const result = await this.callAPI('/json/parser', params)
         this.parseResult = result
         this.downloadUrl = result.data?.directLink
+        this.downloadShareSource = params.url
         // 提取命令行参数
         const otherParam = result.data?.otherParam || {}
         this.aria2Command = otherParam.aria2Command || ''
@@ -1367,21 +1354,6 @@ export default {
         this.activeDebugCommands = []
         // 更新智能直链（包含认证参数）
         this.updateDirectLink()
-        // 如果需要下载器（含特殊头），弹出下载器对话框
-        const needDownloader = !!(result.data?.needDownloader || otherParam.needDownloader
-          || otherParam.downloadHeaders?.cookie || otherParam.downloadHeaders?.Cookie)
-        if (needDownloader) {
-          this.downloadDialogInfo = {
-            downloadUrl: result.data.directLink,
-            fileName: result.data.fileInfo?.fileName || result.data.fileName || '',
-            downloadHeaders: result.data.downloadHeaders || otherParam.downloadHeaders || {},
-            aria2Command: this.aria2Command,
-            curlCommand: this.curlCommand,
-            aria2JsonRpc: this.aria2JsonRpc,
-            needDownloader: true
-          }
-          this.downloadDialogVisible = true
-        }
         this.$message.success('文件解析成功！')
       } catch (error) {
         console.error('文件解析失败:', error)
@@ -1922,7 +1894,7 @@ export default {
       if (!this.downloadUrl) return
       this.aria2Downloading = true
       try {
-        const headers = this.parseResult.data?.otherParam?.downloadHeaders || {}
+        const headers = this.parsedDownloadHeaders
         const fileName = this.parseResult.data?.fileInfo?.fileName || ''
         await addDownload(this.downloadUrl, headers, fileName, this.aria2ConfigForm)
         this.$message.success('已发送到下载器')
@@ -1932,45 +1904,31 @@ export default {
         this.aria2Downloading = false
       }
     },
-    async handleStreamDownload() {
-      if (this.streamDownloadBusy || !this.canStreamDownload) return
-      const url = this.downloadUrl
-      const info = this.parseResult?.data?.fileInfo || {}
-      const suggestedName = String(info.fileName || 'download').replace(/[\\/:*?"<>|]/g, '_')
-      const size = Number(info.size)
-      const total = Number.isSafeInteger(size) && size > 0 ? size : 0
-      this.streamDownloadBusy = true
-      this.streamDownloadTotal = total
-      this.streamDownloadPercent = 0
-      this.streamDownloadStatus = '选择新文件，或选择上次暂停的文件继续'
-      try {
-        const handle = await window.showSaveFilePicker({ suggestedName })
-        const controller = new AbortController()
-        this.streamDownloadController = controller
-        this.streamDownloadStatus = '正在连接下载地址'
-        await saveDownloadStream(url, handle, {
-          signal: controller.signal,
-          total,
-          onProgress: (position, existing) => {
-            const phase = position <= existing ? '正在校验已保存部分' : '正在保存'
-            const processedSize = (position / 1048576).toFixed(1)
-            this.streamDownloadPercent = total ? Math.floor(position / total * 100) : 0
-            this.streamDownloadStatus = total
-              ? `${phase} ${processedSize} / ${(total / 1048576).toFixed(1)} MiB`
-              : `${phase} ${processedSize} MiB`
-          }
-        })
-        this.$message.success('文件已保存')
-      } catch (error) {
-        if (error.name === 'AbortError') {
-          if (this.streamDownloadController) this.$message.info('已暂停，下次选择同一文件继续')
-        } else {
-          this.$message.error(error.message || '流式下载失败')
-        }
-      } finally {
-        this.streamDownloadBusy = false
-        this.streamDownloadController = null
+    downloadParsedFile() {
+      if (!this.downloadUrl || this.streamDownloadTask) return
+      const data = this.parseResult.data || {}
+      if (this.downloadMode === 'stream') {
+        return this.startStreamDownload(this.downloadUrl, data.fileInfo)
       }
+      if (this.downloadMode === 'native') {
+        this.openUrl(this.downloadUrl)
+        return
+      }
+      if (this.isChaoxingDownload && !this.hasDownloadHeaders) {
+        if (this.originalChaoxingPage) this.openUrl(this.originalChaoxingPage)
+        else this.$message.warning('请从超星原分享页下载')
+        return
+      }
+      this.downloadDialogInfo = {
+        downloadUrl: this.downloadUrl,
+        fileName: data.fileInfo?.fileName || data.fileName || '',
+        downloadHeaders: this.parsedDownloadHeaders,
+        aria2Command: this.aria2Command,
+        curlCommand: this.curlCommand,
+        aria2JsonRpc: this.aria2JsonRpc,
+        needDownloader: true
+      }
+      this.downloadDialogVisible = true
     },
     openUrl(url) {
       openNoReferrer(url)
@@ -2036,7 +1994,6 @@ export default {
   },
 
   beforeUnmount() {
-    this.streamDownloadController?.abort()
     if (this._onFocusHandler) {
       window.removeEventListener('focus', this._onFocusHandler)
     }
@@ -2056,21 +2013,6 @@ export default {
 </script>
 
 <style>
-.stream-download-status {
-  margin: 16px 0;
-}
-
-.stream-download-status-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.stream-download-status-row p {
-  margin: 0;
-}
-
 [v-cloak] { display: none; }
 
 body {
