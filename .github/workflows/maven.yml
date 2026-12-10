@@ -34,6 +34,8 @@ jobs:
     steps:
     - name: 检出代码
       uses: actions/checkout@v3
+      with:
+        submodules: recursive
 
     - name: 设置 Node.js 18
       uses: actions/setup-node@v4
@@ -47,11 +49,32 @@ jobs:
         distribution: 'temurin'
         cache: maven
 
+    - name: 安装同源 Movi Player 资源
+      run: bash web-front/public/view/scripts/vendor-movi.sh
+
     - name: 构建前端
       run: cd web-front && yarn install && yarn run build
 
     - name: Maven 编译打包
       run: mvn -B package -DskipTests --file pom.xml
+
+    - name: 校验 Docker 和安装包使用的预览资源
+      run: |
+        python3 - <<'PY_VERIFY'
+        from pathlib import Path
+        from zipfile import ZipFile
+
+        view = Path("webroot/nfd-front/view")
+        assets = ["preview.html", "static/jPreview.js", "static/common/js/nfd-movi-loader.js"]
+        assets += ["static/vendor/movi-player/0.4.1/" + name for name in (
+            "manifest.json", "element.slim.global.js", "element.global.js", "movi.wasm")]
+        with ZipFile("web-service/target/netdisk-fast-download-bin.zip") as package:
+            for asset in assets:
+                expected = (view / asset).read_bytes()
+                packaged = package.read("netdisk-fast-download/webroot/nfd-front/view/" + asset)
+                if not expected or expected != packaged:
+                    raise SystemExit("预览资源未正确打包：" + asset)
+        PY_VERIFY
 
     - name: Base64 兼容性回归测试
       if: github.event_name == 'pull_request'
