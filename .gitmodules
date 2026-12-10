@@ -1,0 +1,3 @@
+[submodule "web-front/public/view"]
+	path = web-front/public/view
+	url = https://github.com/nfd-parser/nfd-preview.git
