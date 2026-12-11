@@ -425,14 +425,6 @@ mvn package -DskipTests
 ```
 打包好的文件位于 web-service/target/netdisk-fast-download-bin.zip
 
-本地构建包含预览页的发行包时，先执行 `git submodule update --init --recursive`，再执行
-`bash web-front/public/view/scripts/vendor-movi.sh` 和前端构建，然后运行 Maven 打包。
-
-从 v0.4.17 起，官方 Docker 镜像自带 `/view/preview.html` 和 Movi 播放器。升级已有 Docker
-部署时，拉取新镜像后用原配置重建容器。如果挂载了自己的 `webroot/nfd-front` 或 `view`，
-该挂载会覆盖镜像内的预览页，需要同步更新挂载目录中的预览资源。
-
-
 ## 🚀 快速部署
 
 [![通过雨云一键部署](https://rainyun-apps.cn-nb1.rains3.com/materials/deploy-on-rainyun-cn.svg)](https://app.rainyun.com/apps/rca/store/7273/ssl_?s=ndf)
@@ -493,7 +485,7 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock containrrr/watchtow
 > 注意: netdisk-fast-download.service中的ExecStart的路径改为实际路径
 ```shell
 cd ~
-wget -O netdisk-fast-download.zip https://github.com/qaiu/netdisk-fast-download/releases/download/v0.4.17/netdisk-fast-download-linux-amd64.zip
+wget -O netdisk-fast-download.zip https://github.com/qaiu/netdisk-fast-download/releases/download/v0.4.16/netdisk-fast-download-linux-amd64.zip
 unzip netdisk-fast-download.zip
 cd netdisk-fast-download
 bash service-install.sh
