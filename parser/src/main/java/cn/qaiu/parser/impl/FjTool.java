@@ -122,6 +122,10 @@ public class FjTool extends PanBase {
     }
 
     public Future<String> parse() {
+        return parse(null);
+    }
+
+    private Future<String> parse(List<FileInfo> rootFolders) {
 
         String shareId = shareLinkInfo.getShareKey(); // String.valueOf(AESUtils.idEncrypt(dataKey));
         long nowTs = System.currentTimeMillis();
@@ -174,6 +178,16 @@ public class FjTool extends PanBase {
                                 JsonArray fileListArray = fileInfo.getJsonArray("fileList");
                                 if (fileListArray == null || fileListArray.isEmpty()) {
                                     fail(FIRST_REQUEST_URL + " 文件列表为空: " + fileInfo);
+                                    return;
+                                }
+                                if (rootFolders != null && fileListArray.size() > 1
+                                        && fileListArray.stream().allMatch(item -> item instanceof JsonObject folder
+                                        && Integer.valueOf(2).equals(folder.getInteger("fileType"))
+                                        && folder.getValue("folderId") != null)) {
+                                    for (Object item : fileListArray) {
+                                        rootFolders.add(sharedFolder((JsonObject) item));
+                                    }
+                                    promise.complete(rootFolders.get(0).getFileId());
                                     return;
                                 }
                                 // 如果是目录返回目录ID
@@ -477,13 +491,32 @@ public class FjTool extends PanBase {
             parserDir(dirId, shareId, promise0);
             return promise0.future();
         }
-        parse().onSuccess(id -> {
-            parserDir(id, shareId, promise0);
+        List<FileInfo> rootFolders = new ArrayList<>();
+        parse(rootFolders).onSuccess(id -> {
+            if (rootFolders.isEmpty()) {
+                parserDir(id, shareId, promise0);
+                return;
+            }
+            int page = FolderPaging.pageOrFirst(shareLinkInfo);
+            FolderPaging.pageInfo(shareLinkInfo, page, LIST_LIMIT, false, rootFolders.size(), 1, null);
+            promise0.complete(page == 1 ? rootFolders : List.of());
         }).onFailure(failRes -> {
             log.error("解析目录失败: {}", failRes.getMessage());
             promise0.fail(failRes);
         });
         return promise0.future();
+    }
+
+    private FileInfo sharedFolder(JsonObject folder) {
+        String id = folder.getString("folderId");
+        String name = folder.getString("folderName");
+        if (StringUtils.isBlank(name)) {
+            name = StringUtils.firstNonBlank(folder.getString("name"), folder.getString("fileName"), id);
+        }
+        return new FileInfo().setFileId(id).setFileName(name).setFileType("folder")
+                .setSize(0L).setSizeStr("0B").setPanType(shareLinkInfo.getType())
+                .setParserUrl(String.format("%s/v2/getFileList?url=%s&dirId=%s&uuid=%s",
+                        getDomainName(), shareLinkInfo.getShareUrl(), id, uuid));
     }
 
     private void parserDir(String id, String shareId, Promise<List<FileInfo>> promise) {
