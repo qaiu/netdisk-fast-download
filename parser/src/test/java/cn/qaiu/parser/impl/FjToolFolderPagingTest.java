@@ -33,6 +33,7 @@ public class FjToolFolderPagingTest {
     private HttpServer server;
     private final List<String> queries = new CopyOnWriteArrayList<>();
     private volatile String override;
+    private JsonArray sharedFolders;
 
     @Before
     public void setup() throws Exception {
@@ -40,7 +41,11 @@ public class FjToolFolderPagingTest {
         WebClientVertxInit.init(vertx);
         local = WebClient.create(vertx);
         server = vertx.createHttpServer().requestHandler(req -> {
-            if (req.path().endsWith("/share/list")) {
+            if (req.path().endsWith("/recommend/list")) {
+                JsonObject share = new JsonObject().put("fileList", sharedFolders);
+                req.response().end(new JsonObject().put("code", 200)
+                        .put("list", new JsonArray().add(share)).encode());
+            } else if (req.path().endsWith("/share/list")) {
                 queries.add(req.query());
                 if (override != null) {
                     req.response().end(override);
@@ -108,6 +113,16 @@ public class FjToolFolderPagingTest {
         } catch (ExecutionException e) {
             assertTrue(e.getCause().getMessage().contains("目录解析失败"));
         }
+    }
+
+    @Test
+    public void largeFolderIdReachesListUnchanged() throws Exception {
+        ShareLinkInfo info = info(null);
+        info.getOtherParam().remove("dirId");
+        sharedFolders = new JsonArray().add(new JsonObject().put("fileType", 2)
+                .put("folderId", 2147483648L));
+        list(info);
+        assertTrue(queries.get(0).contains("folderId=2147483648"));
     }
 
     private List<FileInfo> list(ShareLinkInfo info) throws Exception {

@@ -179,7 +179,7 @@ public class FjTool extends PanBase {
                                 // 如果是目录返回目录ID
                                 JsonObject fileList = fileListArray.getJsonObject(0);
                                 if (fileList.getInteger("fileType") == 2) {
-                                    promise.complete(fileList.getInteger("folderId").toString());
+                                    promise.complete(fileList.getString("folderId"));
                                     return;
                                 }
                                 // 提取文件信息
