@@ -33,6 +33,7 @@ public class FjToolFolderPagingTest {
     private HttpServer server;
     private final List<String> queries = new CopyOnWriteArrayList<>();
     private volatile String override;
+    private JsonArray sharedFolders;
 
     @Before
     public void setup() throws Exception {
@@ -40,7 +41,11 @@ public class FjToolFolderPagingTest {
         WebClientVertxInit.init(vertx);
         local = WebClient.create(vertx);
         server = vertx.createHttpServer().requestHandler(req -> {
-            if (req.path().endsWith("/share/list")) {
+            if (req.path().endsWith("/recommend/list")) {
+                JsonObject share = new JsonObject().put("fileList", sharedFolders);
+                req.response().end(new JsonObject().put("code", 200)
+                        .put("list", new JsonArray().add(share)).encode());
+            } else if (req.path().endsWith("/share/list")) {
                 queries.add(req.query());
                 if (override != null) {
                     req.response().end(override);
@@ -69,6 +74,25 @@ public class FjToolFolderPagingTest {
         local.close();
         server.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
         vertx.close().toCompletionStage().toCompletableFuture().get(10, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void sharedFoldersKeepNamesAndSeparateLinks() throws Exception {
+        ShareLinkInfo info = info(null);
+        info.getOtherParam().remove("dirId");
+        sharedFolders = new JsonArray()
+                .add(new JsonObject().put("fileType", 2).put("folderId", 101).put("folderName", "图片"))
+                .add(new JsonObject().put("fileType", 2).put("folderId", 102).put("folderName", "视频"));
+        List<FileInfo> folders = list(info);
+        assertEquals(2, folders.size());
+        assertTrue(queries.isEmpty());
+        assertEquals("图片", folders.get(0).getFileName());
+        assertEquals("视频", folders.get(1).getFileName());
+        assertTrue(folders.get(0).getParserUrl().contains("dirId=101&"));
+        assertTrue(folders.get(1).getParserUrl().contains("dirId=102&"));
+        info.getOtherParam().put("dirId", folders.get(1).getFileId());
+        assertEquals(60, list(info).size());
+        assertTrue(queries.get(0).contains("folderId=102"));
     }
 
     @Test
