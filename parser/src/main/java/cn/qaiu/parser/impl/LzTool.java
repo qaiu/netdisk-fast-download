@@ -402,7 +402,10 @@ public class LzTool extends PanBase {
      */
     static List<String> folderAjaxOrigins(String pageUrl, String ajaxTarget) {
         List<String> origins = new ArrayList<>();
-        addAjaxOrigin(origins, originFromAjaxTarget(ajaxTarget));
+        String absoluteOrigin = originFromAjaxTarget(ajaxTarget);
+        if (!absoluteOrigin.isEmpty() && isAllowedFolderAjaxHost(hostOf(ajaxTarget), pageUrl)) {
+            addAjaxOrigin(origins, absoluteOrigin);
+        }
         for (String origin : ajaxOrigins(pageUrl)) {
             addAjaxOrigin(origins, origin);
         }
@@ -772,11 +775,15 @@ public class LzTool extends PanBase {
     }
 
     private static AjaxCall extractFolderAjax(String html, String pwd) {
+        return extractFolderAjax(html, pwd, null);
+    }
+
+    private static AjaxCall extractFolderAjax(String html, String pwd, String shareUrl) {
         if (html == null || html.isEmpty()) {
             return null;
         }
-        Matcher block = P_FILEMORE.matcher(html);
-        if (!block.find()) {
+        Matcher block = findFolderAjaxBlock(html);
+        if (block == null) {
             return null;
         }
         Map<String, String> data = new LinkedHashMap<>();
@@ -800,11 +807,27 @@ public class LzTool extends PanBase {
         if (pwd != null && !pwd.isEmpty()) {
             data.put("pwd", pwd);
         }
-        return folderAjaxCall(block.group(1), data);
+        return folderAjaxCall(block.group(1), data, shareUrl);
+    }
+
+    /** 只从内联脚本取目录 ajax，避免分享说明里的伪造 {@code url:} 抢先匹配。 */
+    private static Matcher findFolderAjaxBlock(String html) {
+        Matcher scripts = P_INLINE_SCRIPT.matcher(html);
+        while (scripts.find()) {
+            Matcher block = P_FILEMORE.matcher(scripts.group(1));
+            if (block.find()) {
+                return block;
+            }
+        }
+        return null;
     }
 
     /** 把页面或游标里的目录 ajax 地址收成 path + 可选绝对 URL。 */
     private static AjaxCall folderAjaxCall(String rawUrl, Map<String, String> form) {
+        return folderAjaxCall(rawUrl, form, null);
+    }
+
+    private static AjaxCall folderAjaxCall(String rawUrl, Map<String, String> form, String shareUrl) {
         if (rawUrl == null || rawUrl.isBlank() || form == null) {
             return null;
         }
@@ -813,7 +836,11 @@ public class LzTool extends PanBase {
             url = "https:" + url;
         }
         if (url.startsWith("http://") || url.startsWith("https://")) {
-            return new AjaxCall(pathOfAbsolute(url), form, url);
+            String path = pathOfAbsolute(url);
+            if (isAllowedFolderAjaxHost(hostOf(url), shareUrl)) {
+                return new AjaxCall(path, form, url);
+            }
+            return new AjaxCall(path, form);
         }
         String path = url.startsWith("/") ? url : "/" + url;
         return new AjaxCall(path, form);
@@ -831,7 +858,11 @@ public class LzTool extends PanBase {
 
     /** 目录列表 POST 目标：绝对 URL 原样返回，否则为以 {@code /} 开头的相对路径。 */
     static String folderAjaxTarget(String html, String pwd) {
-        AjaxCall call = extractFolderAjax(html, pwd);
+        return folderAjaxTarget(html, pwd, null);
+    }
+
+    static String folderAjaxTarget(String html, String pwd, String shareUrl) {
+        AjaxCall call = extractFolderAjax(html, pwd, shareUrl);
         if (call == null) {
             return null;
         }
@@ -1304,7 +1335,7 @@ public class LzTool extends PanBase {
         if (cursor.webpage != null) {
             shareLinkInfo.getOtherParam().put("webpage", cursor.webpage);
         }
-        AjaxCall call = folderAjaxCall(cursor.path, cursor.formFor(pwd, page));
+        AjaxCall call = folderAjaxCall(cursor.path, cursor.formFor(pwd, page), sUrl);
         postFolderPage(sUrl, call, page, 0, reply -> {
             if (reply.zt() == 1) {
                 finishFolderPage(call, page, reply, listPromise);
@@ -1358,9 +1389,9 @@ public class LzTool extends PanBase {
             if (webpage != null) {
                 shareLinkInfo.getOtherParam().put("webpage", webpage);
             }
-            AjaxCall call = extractFolderAjax(html, pwd);
+            AjaxCall call = extractFolderAjax(html, pwd, sUrl);
             if (call == null) {
-                call = folderAjaxFromJs(html, pwd);
+                call = folderAjaxFromJs(html, pwd, sUrl);
             }
             log.debug("解析参数: {}", call.form());
 
@@ -1466,7 +1497,8 @@ public class LzTool extends PanBase {
     }
 
     /** 正则匹配不到目录 ajax 块时，回退到执行页面 JS 取 url 与参数。 */
-    private AjaxCall folderAjaxFromJs(String html, String pwd) throws ScriptException, NoSuchMethodException {
+    private AjaxCall folderAjaxFromJs(String html, String pwd, String shareUrl)
+            throws ScriptException, NoSuchMethodException {
         String jsText = getJsByPwd(pwd, html, "var urls =window.location.href");
         ScriptObjectMirror mirror = JsExecUtils.executeDynamicJs(jsText, "file", pwd);
         if (mirror == null || mirror.get("data") == null) {
@@ -1481,7 +1513,7 @@ public class LzTool extends PanBase {
         form.put("pg", "1");
         Object urlObj = mirror.get("url");
         String url = urlObj == null ? null : String.valueOf(urlObj);
-        AjaxCall call = folderAjaxCall(url, form);
+        AjaxCall call = folderAjaxCall(url, form, shareUrl);
         if (call != null) {
             return call;
         }

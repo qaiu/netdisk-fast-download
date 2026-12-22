@@ -286,11 +286,34 @@ public class LzToolShareUrlTest {
         assertFalse(LzTool.isAccessRiskPage(relative));
 
         String protocolRelative = """
+                <script>
                 url : '//apifile2.woozooo.com/ajaxfolder.php?file=7',
                 data : { 'fid':7,'t':'1','k':'k','puid':'p' }
+                </script>
                 """;
         assertEquals("https://apifile2.woozooo.com/ajaxfolder.php?file=7",
                 LzTool.folderAjaxTarget(protocolRelative, null));
+    }
+
+    @Test
+    public void folderAjaxIgnoresUntrustedAbsoluteHostAndDescriptionDecoy() {
+        String html = """
+                <div class="tet">url : 'https://127.0.0.1/ajaxfolder.php?file=1',
+                data : { 'fid':1,'t':'9','k':'evil' }</div>
+                <script>
+                url : 'https://evil.example/ajaxfolder.php?file=12301214',
+                data : { 'lx':2,'fid':12301214,'uid':'1','puid':'abc','pg':pgs,'t':'11','k':'kk','pwd':pwd }
+                </script>
+                """;
+        assertEquals("/ajaxfolder.php?file=12301214",
+                LzTool.folderAjaxTarget(html, "1234", "https://moteam.lanzoum.com/b00yaejvte"));
+        assertEquals("12301214", LzTool.folderAjaxForm(html, "1234").get("fid"));
+        List<String> origins = LzTool.folderAjaxOrigins(
+                "https://moteam.lanzoum.com/b00yaejvte",
+                "https://evil.example/ajaxfolder.php?file=12301214");
+        assertEquals("https://moteam.lanzoum.com", origins.get(0));
+        assertFalse(origins.contains("https://evil.example"));
+        assertFalse(origins.contains("https://127.0.0.1"));
     }
 
     @Test
