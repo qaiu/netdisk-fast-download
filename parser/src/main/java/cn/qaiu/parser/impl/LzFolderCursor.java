@@ -20,7 +20,7 @@ import java.util.regex.Pattern;
 final class LzFolderCursor {
 
     private static final int VERSION = 1;
-    private static final Pattern PATH = Pattern.compile("/filemoreajax\\.php\\?file=(\\d+)");
+    private static final Pattern PATH = Pattern.compile("/(?:filemoreajax|ajaxfolder)\\.php\\?file=(\\d+)");
     private static final Pattern KEY = Pattern.compile("\\w{1,32}");
     private static final int MAX_VALUE_LENGTH = 256;
     private static final int MAX_FIELDS = 32;
