@@ -55,9 +55,10 @@ public class LzTool extends PanBase {
     /** 页面 URL 解析失败时的源站兜底，与 {@link #SHARE_URL_PREFIX} 同主机。 */
     private static final String SHARE_ORIGIN = "https://w1.lanzn.com";
     /**
-     * 目录 filemoreajax.php 换域顺序。个性域名上会立刻返回「已超时」。
-     * wwww 只放最后，避免单一主机超时直接失败。
-     * 文件 ajax 走 {@link #FILE_AJAX_FALLBACK_ORIGINS}，不要把 apifile 混进目录列表。
+     * 目录列表换域顺序。旧页 POST 同源 {@code /filemoreajax.php}，个性域名上会立刻返回「已超时」。
+     * 新页脚本会写出跨站绝对地址，例如 {@code https://apifile2.woozooo.com/ajaxfolder.php?file=…}，
+     * 该主机由 {@link #folderAjaxOrigins} 放在最前。wwww 只放最后，避免单一主机超时直接失败。
+     * 文件 ajax 走 {@link #FILE_AJAX_FALLBACK_ORIGINS}。
      */
     static final List<String> AJAX_FALLBACK_ORIGINS = List.of(
             "https://w1.lanzn.com",
@@ -77,11 +78,11 @@ public class LzTool extends PanBase {
             "https://www.lanzoux.com",
             "https://wwww.lanzoux.com"
     );
-    /** filemoreajax.php 每页条数（含 id=-1 占位项），不足即最后一页。 */
+    /** 目录列表每页条数（含 id=-1 占位项），不足即最后一页。 */
     static final int LZ_FOLDER_PAGE_SIZE = 50;
     /** 目录页不渲染的占位项 id。 */
     static final String LZ_PLACEHOLDER_ID = "-1";
-    /** 同一组 t/k 两次 filemoreajax 间隔不足约 1.5 秒时返回 zt=4「请刷新，重试」。 */
+    /** 同一组 t/k 两次目录列表请求间隔不足约 1.5 秒时返回 zt=4「请刷新，重试」。 */
     static final int LZ_ZT_REFRESH = 4;
     static final long LZ_PAGE_INTERVAL_MS = 1500;
     /** zt=4 时同页重试的等待时间：实测多数 2 秒内恢复，个别需要约 5 秒。 */
@@ -114,8 +115,19 @@ public class LzTool extends PanBase {
     private static final Pattern P_OFF_MSG = Pattern.compile("class=\"off1\"></div>\\s*</div>\\s*([^<]{2,80})<");
     /** ESA 反爬挑战页特征 */
     private static final String ARG1_MARK = "var arg1='";
+    /**
+     * 目录列表 ajax。旧页是同源 {@code /filemoreajax.php?file=}，
+     * 新页是绝对或相对的 {@code ajaxfolder.php?file=}。
+     */
     private static final Pattern P_FILEMORE = Pattern.compile(
-            "url\\s*:\\s*'(/filemoreajax\\.php\\?file=\\d+)'[\\s\\S]*?data\\s*:\\s*\\{([^}]+)\\}");
+            "url\\s*:\\s*['\"]((?:(?:https?:)?//[^'\"\\s]+)?/(?:filemoreajax|ajaxfolder)\\.php\\?file=\\d+)['\"]"
+                    + "[\\s\\S]*?data\\s*:\\s*\\{([^}]+)\\}",
+            Pattern.CASE_INSENSITIVE);
+    /** 蓝奏目录 / 文件 ajax 常见主机后缀，游标里的绝对地址只允许这些域。 */
+    private static final Pattern P_LZ_AJAX_HOST = Pattern.compile(
+            "(?i)(?:[a-z0-9-]+\\.)*(?:lanzou[a-z]?|lanzn|lanzoux|lanzoum|lanzoui|lanzoug|lanzouw|"
+                    + "woozooo|ilanzou|bakstotre|lanrar|dmpdmp|webgetstore|lanosso|lanpv|lanpw|lanwp|"
+                    + "lanzv|lanzb|ulanzou)\\.com|t-is\\.cn");
     private static final Pattern P_DATA_KV = Pattern.compile("'(\\w+)'\\s*:\\s*('(?:\\\\'|[^'])*'|\\d+|\\w+)");
     /** CDN 直链里的 yyyy/mm/dd 分享日期 */
     private static final Pattern P_URL_DATE = Pattern.compile("\\d{4}/\\d{1,2}/\\d{1,2}");
@@ -380,6 +392,19 @@ public class LzTool extends PanBase {
         addAjaxOrigin(origins, normalizeOrigin(originOf(pageUrl, "")));
         for (String candidate : AJAX_FALLBACK_ORIGINS) {
             addAjaxOrigin(origins, candidate);
+        }
+        return origins;
+    }
+
+    /**
+     * 目录列表主机顺序。页面若写出绝对 ajaxfolder / filemoreajax 地址，该主机最先尝试；
+     * 否则与 {@link #ajaxOrigins} 相同。
+     */
+    static List<String> folderAjaxOrigins(String pageUrl, String ajaxTarget) {
+        List<String> origins = new ArrayList<>();
+        addAjaxOrigin(origins, originFromAjaxTarget(ajaxTarget));
+        for (String origin : ajaxOrigins(pageUrl)) {
+            addAjaxOrigin(origins, origin);
         }
         return origins;
     }
@@ -775,7 +800,23 @@ public class LzTool extends PanBase {
         if (pwd != null && !pwd.isEmpty()) {
             data.put("pwd", pwd);
         }
-        return new AjaxCall(block.group(1), data);
+        return folderAjaxCall(block.group(1), data);
+    }
+
+    /** 把页面或游标里的目录 ajax 地址收成 path + 可选绝对 URL。 */
+    private static AjaxCall folderAjaxCall(String rawUrl, Map<String, String> form) {
+        if (rawUrl == null || rawUrl.isBlank() || form == null) {
+            return null;
+        }
+        String url = rawUrl.trim();
+        if (url.startsWith("//")) {
+            url = "https:" + url;
+        }
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            return new AjaxCall(pathOfAbsolute(url), form, url);
+        }
+        String path = url.startsWith("/") ? url : "/" + url;
+        return new AjaxCall(path, form);
     }
 
     static Map<String, String> folderAjaxForm(String html, String pwd) {
@@ -786,6 +827,15 @@ public class LzTool extends PanBase {
     static String folderAjaxPath(String html, String pwd) {
         AjaxCall call = extractFolderAjax(html, pwd);
         return call == null ? null : call.path();
+    }
+
+    /** 目录列表 POST 目标：绝对 URL 原样返回，否则为以 {@code /} 开头的相对路径。 */
+    static String folderAjaxTarget(String html, String pwd) {
+        AjaxCall call = extractFolderAjax(html, pwd);
+        if (call == null) {
+            return null;
+        }
+        return call.absoluteUrl() != null ? call.absoluteUrl() : call.path();
     }
 
     private static String resolveJsValue(String html, String raw) {
@@ -820,7 +870,8 @@ public class LzTool extends PanBase {
                 continue;
             }
             if (body.contains("$.ajax") || body.contains("down_p") || body.contains("wp_sign")
-                    || body.contains("ajaxdata") || body.contains("filemoreajax")) {
+                    || body.contains("ajaxdata") || body.contains("filemoreajax")
+                    || body.contains("ajaxfolder")) {
                 lastAjax = body;
             }
         }
@@ -839,7 +890,8 @@ public class LzTool extends PanBase {
         }
         String fallback = html.substring(startPos, endPos).replaceAll("<!--.*-->", "");
         if (fallback.contains("$.ajax") || fallback.contains("wp_sign") || fallback.contains("down_p")
-                || fallback.contains("ajaxdata") || fallback.contains("filemoreajax")) {
+                || fallback.contains("ajaxdata") || fallback.contains("filemoreajax")
+                || fallback.contains("ajaxfolder")) {
             return fallback;
         }
         return null;
@@ -853,15 +905,6 @@ public class LzTool extends PanBase {
         String target = call.absoluteUrl() != null ? call.absoluteUrl() : call.path();
         MultiMap headers = fileAjaxHeaders(page, target);
         postAjaxAt(fileAjaxOrigins(page, target), 0, call, headers, this::handleAjaxDownResponse, null);
-    }
-
-    /**
-     * 依次向 {@link #ajaxOrigins} 发 POST。连接失败或「已超时」换下一个主机；
-     * wwww.lanzoux.com 只在最后尝试。业务错误（密码、失效）立即返回。
-     */
-    private void postAjaxWithFallback(String pageUrl, AjaxCall call, MultiMap headers,
-                                       Handler<String> onBody, Handler<Throwable> onFailure) {
-        postAjaxAt(ajaxOrigins(pageUrl), 0, call, headers, onBody, onFailure);
     }
 
     private void postAjaxAt(List<String> origins, int index, AjaxCall call, MultiMap headers,
@@ -1187,7 +1230,7 @@ public class LzTool extends PanBase {
         complete(downloadUrl);
     }
 
-    /** 目录分享页和 filemoreajax.php 都用移动端 UA。文件页仍走桌面 UA，才能拿到 iframe。 */
+    /** 目录分享页和目录列表接口都用移动端 UA。文件页仍走桌面 UA，才能拿到 iframe。 */
     private static MultiMap folderPageHeaders(String referer) {
         MultiMap headers = folderListHeaders(referer);
         headers.set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
@@ -1195,7 +1238,7 @@ public class LzTool extends PanBase {
         return headers;
     }
 
-    /** 目录列表 filemoreajax.php 用移动端 UA。 */
+    /** 目录列表接口用移动端 UA。 */
     private static MultiMap folderListHeaders(String referer) {
         MultiMap headers = MultiMap.caseInsensitiveMultiMap();
         headers.set("User-Agent", "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 "
@@ -1204,6 +1247,31 @@ public class LzTool extends PanBase {
         headers.set("sec-ch-ua-platform", "Android");
         headers.set("Accept-Language", "zh-CN,zh;q=0.8,zh-TW;q=0.7,zh-HK;q=0.5,en-US;q=0.3,en;q=0.2");
         headers.set("sec-ch-ua-mobile", "?1");
+        return headers;
+    }
+
+    /**
+     * 目录列表 POST 头。新页把 ajaxfolder.php 打到 apifile2 等跨站主机，
+     * 浏览器会带 Origin 且 Sec-Fetch-Site=cross-site。
+     */
+    static MultiMap folderAjaxHeaders(String pageUrl, String ajaxTarget) {
+        MultiMap headers = folderListHeaders(pageUrl);
+        headers.set("Accept", "application/json, text/javascript, */*; q=0.01");
+        headers.set("X-Requested-With", "XMLHttpRequest");
+        String page = pageUrl == null ? "" : pageUrl.trim();
+        String pageOrigin = normalizeOrigin(originOf(page, ""));
+        String ajaxOrigin = originFromAjaxTarget(ajaxTarget);
+        if (ajaxOrigin.isEmpty()) {
+            ajaxOrigin = pageOrigin;
+        }
+        if (!pageOrigin.isEmpty()) {
+            headers.set("origin", pageOrigin);
+        }
+        if (!ajaxOrigin.isEmpty() && !ajaxOrigin.equalsIgnoreCase(pageOrigin)) {
+            headers.set("Sec-Fetch-Site", "cross-site");
+        } else {
+            headers.set("Sec-Fetch-Site", "same-origin");
+        }
         return headers;
     }
 
@@ -1223,7 +1291,7 @@ public class LzTool extends PanBase {
         }
 
         LzFolderCursor cursor = page > 1
-                ? LzFolderCursor.decode(FolderPaging.cursor(shareLinkInfo), shareLinkInfo.getShareKey(), page)
+                ? LzFolderCursor.decode(FolderPaging.cursor(shareLinkInfo), shareLinkInfo.getShareKey(), page, sUrl)
                 : null;
         if (cursor == null) {
             if (page > LZ_MAX_WALK_PAGES) {
@@ -1236,7 +1304,7 @@ public class LzTool extends PanBase {
         if (cursor.webpage != null) {
             shareLinkInfo.getOtherParam().put("webpage", cursor.webpage);
         }
-        AjaxCall call = new AjaxCall(cursor.path, cursor.formFor(pwd, page));
+        AjaxCall call = folderAjaxCall(cursor.path, cursor.formFor(pwd, page));
         postFolderPage(sUrl, call, page, 0, reply -> {
             if (reply.zt() == 1) {
                 finishFolderPage(call, page, reply, listPromise);
@@ -1269,7 +1337,7 @@ public class LzTool extends PanBase {
 
     private void loadFolderPage(String sUrl, String pwd, int page, Promise<List<FileInfo>> listPromise) {
         // 目录页用移动端 UA。桌面 Chrome 访问旧目录（如 /b66477）常返回空白风控页，
-        // 页面里没有 filemoreajax，随后会被误报成「获取失败1，可能分享已失效」。
+        // 页面里没有目录列表参数，随后会被误报成「获取失败1，可能分享已失效」。
         getWithArg1Retry(sUrl, folderPageHeaders(sUrl))
                 .onSuccess(html -> handleFileListParse(html, pwd, sUrl, page, listPromise))
                 .onFailure(listPromise::fail);
@@ -1336,7 +1404,8 @@ public class LzTool extends PanBase {
     private void postFolderPage(String sUrl, AjaxCall call, int pg, int attempt,
                                 Handler<FolderReply> onReply, Handler<Throwable> onFailure) {
         call.form().put("pg", String.valueOf(pg));
-        postAjaxWithFallback(sUrl, call, folderListHeaders(sUrl), body -> {
+        String target = folderPostTarget(call);
+        postAjaxAt(folderAjaxOrigins(sUrl, target), 0, call, folderAjaxHeaders(sUrl, target), body -> {
             FolderReply reply = FolderReply.parse(body);
             if (reply == null) {
                 onFailure.handle(new RuntimeException(baseMsg() + "目录列表返回非JSON"));
@@ -1363,7 +1432,7 @@ public class LzTool extends PanBase {
             List<FileInfo> list = toFolderFileInfos(reply.items());
             boolean hasMore = reply.rawCount() >= LZ_FOLDER_PAGE_SIZE;
             String next = hasMore
-                    ? LzFolderCursor.encode(shareLinkInfo.getShareKey(), call.path(), call.form(), page + 1,
+                    ? LzFolderCursor.encode(shareLinkInfo.getShareKey(), folderPostTarget(call), call.form(), page + 1,
                     currentWebpage())
                     : null;
             FolderPaging.pageInfo(shareLinkInfo, page, LZ_FOLDER_PAGE_SIZE, hasMore, null, null, next);
@@ -1373,7 +1442,7 @@ public class LzTool extends PanBase {
         }
     }
 
-    /** filemoreajax.php 单页响应；text 不是数组时 items 为空。 */
+    /** 目录列表单页响应；text 不是数组时 items 为空。 */
     record FolderReply(int zt, String info, List<JsonObject> items, int rawCount) {
         static FolderReply parse(String body) {
             JsonObject json = parseLzJson(body);
@@ -1396,14 +1465,31 @@ public class LzTool extends PanBase {
         }
     }
 
-    /** 正则匹配不到 filemoreajax 块时，回退到执行页面 JS 取参数。 */
+    /** 正则匹配不到目录 ajax 块时，回退到执行页面 JS 取 url 与参数。 */
     private AjaxCall folderAjaxFromJs(String html, String pwd) throws ScriptException, NoSuchMethodException {
         String jsText = getJsByPwd(pwd, html, "var urls =window.location.href");
-        ScriptObjectMirror mirror = JsExecUtils.executeDynamicJs(jsText, "file");
+        ScriptObjectMirror mirror = JsExecUtils.executeDynamicJs(jsText, "file", pwd);
+        if (mirror == null || mirror.get("data") == null) {
+            throw new RuntimeException("获取失败1, 可能分享已失效");
+        }
         Map<String, Object> raw = CastUtil.cast(mirror.get("data"));
         Map<String, String> form = new LinkedHashMap<>();
         raw.forEach((k, v) -> form.put(k, String.valueOf(v)));
+        if (pwd != null && !pwd.isEmpty()) {
+            form.put("pwd", pwd);
+        }
+        form.put("pg", "1");
+        Object urlObj = mirror.get("url");
+        String url = urlObj == null ? null : String.valueOf(urlObj);
+        AjaxCall call = folderAjaxCall(url, form);
+        if (call != null) {
+            return call;
+        }
         return new AjaxCall("/filemoreajax.php?file=" + form.get("fid"), form);
+    }
+
+    private static String folderPostTarget(AjaxCall call) {
+        return call.absoluteUrl() != null ? call.absoluteUrl() : call.path();
     }
 
     private boolean isLzFolderShare(String sUrl, String html) {
@@ -1434,13 +1520,14 @@ public class LzTool extends PanBase {
 
     /**
      * 桌面 UA 下的空白提示页：有 off1，隐藏块里是 folder 编号和访问 IP，没有取消分享文案，
-     * 也没有目录参数。这是访问风控，不是分享失效。
+     * 也没有目录列表脚本或文件表。这是访问风控，不是分享失效。
+     * 新版密码目录页同样带 off1、folder7.css，说明文字里也可能出现 ip，必须用列表特征排除。
      */
     static boolean isAccessRiskPage(String html) {
         if (html == null || html.isBlank()) {
             return false;
         }
-        if (html.contains("filemoreajax") || html.contains(ARG1_MARK)) {
+        if (html.contains(ARG1_MARK) || hasFolderListMarkup(html)) {
             return false;
         }
         if (!html.contains("off1")) {
@@ -1452,11 +1539,43 @@ public class LzTool extends PanBase {
         return html.contains("folder") && html.contains("ip");
     }
 
-    private static boolean isLzFolderHtml(String html) {
+    /** 真实目录页会渲染文件表，并请求 filemoreajax.php 或 ajaxfolder.php。 */
+    static boolean hasFolderListMarkup(String html) {
         if (html == null || html.isBlank()) {
             return false;
         }
-        return html.contains("filemoreajax") || html.contains("id=\"infos\"") || html.contains("id='infos'");
+        return html.contains("filemoreajax")
+                || html.contains("ajaxfolder")
+                || html.contains("id=\"infos\"")
+                || html.contains("id='infos'")
+                || html.contains("id=\"filemore\"")
+                || html.contains("id='filemore'")
+                || html.contains("id=\"pwdload\"")
+                || html.contains("id='pwdload'");
+    }
+
+    private static boolean isLzFolderHtml(String html) {
+        return hasFolderListMarkup(html);
+    }
+
+    /**
+     * 游标或页面给出的目录 ajax 主机是否允许 POST。
+     * 分享页自身主机始终允许，便于本地回归；其余只接受蓝奏相关域名。
+     */
+    static boolean isAllowedFolderAjaxHost(String host, String shareUrl) {
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        String h = host.trim().toLowerCase();
+        int colon = h.indexOf(':');
+        if (colon > 0) {
+            h = h.substring(0, colon);
+        }
+        String shareHost = hostOf(shareUrl);
+        if (shareHost != null && h.equalsIgnoreCase(shareHost)) {
+            return true;
+        }
+        return P_LZ_AJAX_HOST.matcher(h).matches();
     }
 
     private static String lzSharePath(String url) {
