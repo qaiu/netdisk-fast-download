@@ -55,6 +55,8 @@ public class LzFolderCursorTest {
     public void tamperedPathOrFieldsAreIgnored() {
         assertNull(LzFolderCursor.decode(LzFolderCursor.encode("b1", "http://evil/x", form(), 2, null), "b1", 2));
         assertNull(LzFolderCursor.decode(LzFolderCursor.encode("b1", "/filemoreajax.php?file=1", form(), 2, null), "b1", 2));
+        assertNull(LzFolderCursor.decode(LzFolderCursor.encode("b1",
+                "https://evil.example/ajaxfolder.php?file=66477", form(), 2, null), "b1", 2));
         Map<String, String> bad = form();
         bad.put("x\ny", "1");
         assertNull(LzFolderCursor.decode(LzFolderCursor.encode("b1", PATH, bad, 2, null), "b1", 2));
@@ -72,5 +74,37 @@ public class LzFolderCursorTest {
         LzFolderCursor cursor = LzFolderCursor.decode(raw, "b1", 2);
         assertNotNull(cursor);
         assertNull(cursor.webpage);
+    }
+
+    @Test
+    public void ajaxfolderRelativeAndAllowedAbsoluteRoundTrip() {
+        Map<String, String> form = form();
+        form.put("fid", "12301214");
+        form.put("puid", "UmYCZg1kBGYJZ1Q2AmQCLgdsDjwEYgI3UG5WYVY4AzcFMFMxXCwDZQJkAGQKaFxtA28FMFY_a");
+        String relative = "/ajaxfolder.php?file=12301214";
+        LzFolderCursor rel = LzFolderCursor.decode(
+                LzFolderCursor.encode("b00yaejvte", relative, form, 2, null), "b00yaejvte", 2);
+        assertNotNull(rel);
+        assertEquals(relative, rel.path);
+        assertEquals(form.get("puid"), rel.form.get("puid"));
+
+        String absolute = "https://apifile2.woozooo.com/ajaxfolder.php?file=12301214";
+        LzFolderCursor abs = LzFolderCursor.decode(
+                LzFolderCursor.encode("b00yaejvte", absolute, form, 2, null),
+                "b00yaejvte", 2, "https://moteam.lanzoum.com/b00yaejvte");
+        assertNotNull(abs);
+        assertEquals(absolute, abs.path);
+        assertEquals("12301214", abs.form.get("fid"));
+    }
+
+    @Test
+    public void localhostAbsoluteAjaxIsAllowedOnlyForSameShareHost() {
+        Map<String, String> form = form();
+        String local = "http://127.0.0.1:18080/ajaxfolder.php?file=66477";
+        String raw = LzFolderCursor.encode("b66477", local, form, 2, null);
+        assertNull(LzFolderCursor.decode(raw, "b66477", 2));
+        LzFolderCursor cursor = LzFolderCursor.decode(raw, "b66477", 2, "http://127.0.0.1:9/b66477");
+        assertNotNull(cursor);
+        assertEquals(local, cursor.path);
     }
 }

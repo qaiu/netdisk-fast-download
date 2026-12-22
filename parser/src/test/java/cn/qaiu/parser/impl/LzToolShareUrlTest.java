@@ -2,12 +2,14 @@ package cn.qaiu.parser.impl;
 
 import org.junit.Test;
 
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
-
 import java.util.Map;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -227,6 +229,120 @@ public class LzToolShareUrlTest {
                 文件取消分享了
                 """;
         assertFalse(LzTool.isAccessRiskPage(cancelled));
+    }
+
+    @Test
+    public void newPasswordFolderPageIsNotRiskControl() throws Exception {
+        String html = newFolderHtml();
+        assertFalse(LzTool.isAccessRiskPage(html));
+        assertTrue(LzTool.hasFolderListMarkup(html));
+        assertEquals("https://apifile2.woozooo.com/ajaxfolder.php?file=12301214",
+                LzTool.folderAjaxTarget(html, "1234"));
+        assertEquals("/ajaxfolder.php?file=12301214", LzTool.folderAjaxPath(html, "1234"));
+
+        Map<String, String> form = LzTool.folderAjaxForm(html, "1234");
+        assertNotNull(form);
+        assertEquals("2", form.get("lx"));
+        assertEquals("12301214", form.get("fid"));
+        assertEquals("4346842", form.get("uid"));
+        assertEquals("UmYCZg1kBGYJZ1Q2AmQCLgdsDjwEYgI3UG5WYVY4AzcFMFMxXCwDZQJkAGQKaFxtA28FMFY_a",
+                form.get("puid"));
+        assertEquals("1797913155", form.get("t"));
+        assertEquals("f87169ad52374eba3e77e1eaf72b84d7", form.get("k"));
+        assertEquals("1", form.get("pg"));
+        assertEquals("1234", form.get("pwd"));
+        assertEquals("1", form.get("up"));
+        assertEquals("1", form.get("ls"));
+
+        List<String> origins = LzTool.folderAjaxOrigins(
+                "https://moteam.lanzoum.com/b00yaejvte",
+                LzTool.folderAjaxTarget(html, "1234"));
+        assertEquals("https://apifile2.woozooo.com", origins.get(0));
+        assertEquals("https://moteam.lanzoum.com", origins.get(1));
+        assertEquals("https://wwww.lanzoux.com", origins.get(origins.size() - 1));
+
+        io.vertx.core.MultiMap headers = LzTool.folderAjaxHeaders(
+                "https://moteam.lanzoum.com/b00yaejvte",
+                LzTool.folderAjaxTarget(html, "1234"));
+        assertEquals("https://moteam.lanzoum.com/b00yaejvte", headers.get("referer"));
+        assertEquals("https://moteam.lanzoum.com", headers.get("origin"));
+        assertEquals("cross-site", headers.get("Sec-Fetch-Site"));
+        assertTrue(headers.get("User-Agent").contains("Android"));
+    }
+
+    @Test
+    public void relativeAjaxfolderAndProtocolRelativeAreRecognized() {
+        String relative = """
+                <div id="infos"></div>
+                <script>
+                var t1 = '11';
+                var k1 = 'kk';
+                url : '/ajaxfolder.php?file=99',
+                data : { 'lx':2,'fid':99,'uid':'1','puid':'abc','pg':pgs,'t':t1,'k':k1,'pwd':pwd }
+                </script>
+                """;
+        assertEquals("/ajaxfolder.php?file=99", LzTool.folderAjaxTarget(relative, "x"));
+        assertEquals("abc", LzTool.folderAjaxForm(relative, "x").get("puid"));
+        assertFalse(LzTool.isAccessRiskPage(relative));
+
+        String protocolRelative = """
+                <script>
+                url : '//apifile2.woozooo.com/ajaxfolder.php?file=7',
+                data : { 'fid':7,'t':'1','k':'k','puid':'p' }
+                </script>
+                """;
+        assertEquals("https://apifile2.woozooo.com/ajaxfolder.php?file=7",
+                LzTool.folderAjaxTarget(protocolRelative, null));
+    }
+
+    @Test
+    public void folderAjaxIgnoresUntrustedAbsoluteHostAndDescriptionDecoy() {
+        String html = """
+                <div class="tet">url : 'https://127.0.0.1/ajaxfolder.php?file=1',
+                data : { 'fid':1,'t':'9','k':'evil' }</div>
+                <script>
+                url : 'https://evil.example/ajaxfolder.php?file=12301214',
+                data : { 'lx':2,'fid':12301214,'uid':'1','puid':'abc','pg':pgs,'t':'11','k':'kk','pwd':pwd }
+                </script>
+                """;
+        assertEquals("/ajaxfolder.php?file=12301214",
+                LzTool.folderAjaxTarget(html, "1234", "https://moteam.lanzoum.com/b00yaejvte"));
+        assertEquals("12301214", LzTool.folderAjaxForm(html, "1234").get("fid"));
+        List<String> origins = LzTool.folderAjaxOrigins(
+                "https://moteam.lanzoum.com/b00yaejvte",
+                "https://evil.example/ajaxfolder.php?file=12301214");
+        assertEquals("https://moteam.lanzoum.com", origins.get(0));
+        assertFalse(origins.contains("https://evil.example"));
+        assertFalse(origins.contains("https://127.0.0.1"));
+    }
+
+    @Test
+    public void folderListMarkupKeepsRiskPageDistinctFromPasswordFolder() {
+        String risk = """
+                <div class="off"><div class="off0"><div class="off1"></div></div></div>
+                <div style="display:none ">folder66477ufolder66477ip203.0.113.8</div>
+                """;
+        assertTrue(LzTool.isAccessRiskPage(risk));
+        assertFalse(LzTool.hasFolderListMarkup(risk));
+
+        String passwordFolderLookalike = """
+                <link href="https://images.bakstotre.com/assets/share/folder7.css" rel="stylesheet">
+                <div id="pwdload">
+                <div class="off"><div class="off0"><div class="off1"></div></div>文件受密码保护，请输入密码继续下载</div>
+                </div>
+                <div class="tet">zip为懒人包，解压即用</div>
+                <div id="infos"></div>
+                url : 'https://apifile2.woozooo.com/ajaxfolder.php?file=1',
+                data : { 'fid':1,'t':'1','k':'k' }
+                """;
+        assertFalse(LzTool.isAccessRiskPage(passwordFolderLookalike));
+    }
+
+    private static String newFolderHtml() throws Exception {
+        try (InputStream in = LzToolShareUrlTest.class.getResourceAsStream("/lz/moteam-folder-password.html")) {
+            assertNotNull(in);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     @Test
