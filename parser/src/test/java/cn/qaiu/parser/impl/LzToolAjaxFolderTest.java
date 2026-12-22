@@ -77,7 +77,7 @@ public class LzToolAjaxFolderTest {
 
     @Test
     public void passwordIsReadFromShareUrlQueryWhenNotGivenSeparately() {
-        assertEquals("1234", LzTool.pwdFromQuery("https://moteam.lanzoum.com/b00yaejvte?pwd=1234"));
+        assertEquals("ab12", LzTool.pwdFromQuery("https://moteam.lanzoum.com/b00yaejvte?pwd=ab12"));
         assertEquals("a b", LzTool.pwdFromQuery("https://moteam.lanzoum.com/b00yaejvte?webpage=x&pwd=a%20b"));
         assertNull(LzTool.pwdFromQuery("https://moteam.lanzoum.com/b00yaejvte"));
         assertNull(LzTool.pwdFromQuery("https://moteam.lanzoum.com/b00yaejvte?pwd="));
